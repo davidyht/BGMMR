@@ -8,11 +8,12 @@ Standalone — works alongside HSTracker or any tracker, or none.
 >
 > *Add me in game — **Runsheep#2637** — always happy to make Battlegrounds friends! 👋*
 
-Currently supports the **NA, EU, and AP** servers.
+Currently supports the **NA, EU, AP, and CN** servers.
 
 ## What it does
 - 🎯 Shows the **MMR of every opponent** in your Battlegrounds lobby, live during the match.
 - 🪟 A small **draggable, resizable** overlay that remembers its position and zoom.
+- 📈 **Recent form**: each opponent's rating change over the last 7 days (▲ up, ▼ down, – flat).
 - 👀 **Preview** your region's current **top 8** anytime — no game needed.
 - 🚀 **Auto-start with Hearthstone**: appears when you play, quits when you stop.
 - 🤝 **Standalone** — runs next to HSTracker (or any tracker, or on its own).
@@ -21,7 +22,8 @@ Currently supports the **NA, EU, and AP** servers.
 ## Requirements
 - Apple Silicon Mac.
 - Hearthstone running **natively (arm64)** — not under Rosetta.
-- Region **NA / EU / AP** (China/NetEase is not supported).
+- Region **NA / EU / AP / CN**. The CN leaderboard lookup works, but nobody has tested BGMMR
+  with the CN (NetEase) game client yet. If you play on CN, please open an issue with your result.
 
 ## Install
 
@@ -41,17 +43,28 @@ BGMMR lives in the **menu bar** (a small **"MMR"** item near the clock) — no D
 
 1. On first launch: accept the disclaimer and pick your **region**.
 2. Click **MMR → Show panel preview** to see the panel (your region's current top 8). Drag it
-   where you like; drag a corner (or **Zoom In/Out**) to scale it; the **✕** closes it.
+   where you like; drag a corner (or **Zoom In/Out**) to scale it; the **✕** (shown when you
+   point at the panel) closes it.
 3. Launch Hearthstone (arm64) and play **Battlegrounds** — opponents' MMRs appear in the panel.
-   `<8000` means a player isn't on the public leaderboard.
+   `<8000` means a player isn't on the public leaderboard. CN lists only its top 500 players,
+   so there the number is the rating of the last listed player (for example `<13370`).
+
+**Recent form** needs history, and no public API offers it. BGMMR saves the leaderboard ratings
+on your Mac each time it loads them, about every 15 minutes while you play. To record them also
+when you do not play, turn on **MMR → Update ratings hourly in background**. This runs for a few
+seconds each hour while your Mac is awake. Turn it off before you delete the app. A player
+without enough history shows `new`. The arrows fill in as you play more. Unlisted players, and players
+who share a name with another ranked player, show nothing.
 
 Menu options: **Region**, **Set your BattleTag** (to hide yourself), **Auto-start with
-Hearthstone** (launches BGMMR when the game starts and quits when it closes), and
+Hearthstone** (launches BGMMR when the game starts and quits when it closes), **Update ratings
+hourly in background** (keeps the rating history current when you do not play), and
 **Set Hearthstone path…** (only if auto-detect fails).
 
 ## How it works
 Opponent names come from Hearthstone's in-game leaderboard (read from memory via a bundled
-Frida helper); MMRs come from Blizzard's public leaderboard API. The two are matched by name.
+Frida helper); MMRs come from the public leaderboard APIs of Blizzard and NetEase (CN). The two
+are matched by name. Rating history stays in `~/Library/Application Support/BGMMR/history`.
 
 ## Build from source
 ```bash
@@ -62,8 +75,8 @@ Frida helper); MMRs come from Blizzard's public leaderboard API. The two are mat
 
 ## Roadmap
 - [x] 🎉 Initial launch — opponent MMR on NA / EU / AP
-- [ ] 🇨🇳 CN (NetEase) server support
-- [ ] 📈 Opponent trend — show each opponent's recent form (are they winning or losing lately?)
+- [x] 🇨🇳 CN (NetEase) server support — leaderboard done, not yet tested on a CN game client
+- [x] 📈 Opponent trend — show each opponent's recent form (are they winning or losing lately?)
 - [ ] ✨ … to be continued
 
 Ideas and PRs welcome!

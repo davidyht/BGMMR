@@ -1,16 +1,38 @@
 import Cocoa
 
 private final class CardView: NSView {
+    var onHover: ((Bool) -> Void)?
     override var mouseDownCanMoveWindow: Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+}
+
+/// One row of the panel.
+struct PanelEntry {
+    var name: String
+    var rating: Int?            // nil: not on the leaderboard
+    var change: Int?            // recent rating change; nil: unknown
+    var isNew = false           // tracked, but not enough history for a change yet
+    var unranked = "…"          // shown when there is no rating
 }
 
 /// Draggable, resizable (zoomable) overlay card showing opponent MMRs.
 final class MmrPanel: NSObject, NSWindowDelegate {
     static let shared = MmrPanel()
 
-    private static let baseInset: CGFloat = 8
-    private static let gold = NSColor(red: 1.0, green: 0.82, blue: 0.30, alpha: 1.0)
-    private static let gray = NSColor(white: 0.72, alpha: 1.0)
+    private static let baseInset = NSSize(width: 12, height: 9)
+    private static let primary = NSColor(white: 1.0, alpha: 0.95)
+    private static let secondary = NSColor(white: 1.0, alpha: 0.80)
+    private static let faint = NSColor(white: 1.0, alpha: 0.42)
+    private static let green = NSColor(red: 0.45, green: 0.86, blue: 0.56, alpha: 1.0)
+    private static let red = NSColor(red: 1.0, green: 0.50, blue: 0.47, alpha: 1.0)
     private static let minScale: CGFloat = 0.6
     private static let maxScale: CGFloat = 3.0
 
@@ -22,8 +44,8 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     private var lastSetFrame: NSRect = .zero
     private var applyingFrame = false
     private var dismissed = false
-    private var lastEntries: [(name: String, rating: Int?)] = []
-    private var lastTitle = "Opponents (MMR)"
+    private var lastEntries: [PanelEntry] = []
+    private var lastTitle = "Opponents"
     private var scale: CGFloat = 1.0
 
     private override init() {
@@ -48,10 +70,10 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         p.delegate = self
 
         card.wantsLayer = true
-        card.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.62).cgColor
-        card.layer?.cornerRadius = 7
+        card.layer?.backgroundColor = NSColor(white: 0.07, alpha: 0.78).cgColor
+        card.layer?.cornerCurve = .continuous
         card.layer?.borderWidth = 1
-        card.layer?.borderColor = NSColor(white: 1.0, alpha: 0.12).cgColor
+        card.layer?.borderColor = NSColor(white: 1.0, alpha: 0.08).cgColor
 
         label.isBezeled = false
         label.isEditable = false
@@ -63,7 +85,9 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         closeButton.isBordered = false
         closeButton.imagePosition = .imageOnly
         closeButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close")
-        closeButton.contentTintColor = NSColor(white: 0.85, alpha: 0.9)
+        closeButton.contentTintColor = MmrPanel.secondary
+        closeButton.alphaValue = 0          // shows only while the pointer is over the panel
+        card.onHover = { [weak self] inside in self?.closeButton.animator().alphaValue = inside ? 1 : 0 }
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
         closeButton.toolTip = "Close"
@@ -97,44 +121,69 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         return t
     }
 
-    private func makeContent(_ entries: [(name: String, rating: Int?)], title: String, scale: CGFloat) -> (NSAttributedString, CGFloat) {
-        let titleFont = NSFont.boldSystemFont(ofSize: 12 * scale)
-        let nameFont = NSFont.systemFont(ofSize: 12 * scale)
-        let mmrFont = NSFont.monospacedDigitSystemFont(ofSize: 12 * scale, weight: .semibold)
+    private func font(_ size: CGFloat, _ weight: NSFont.Weight, digits: Bool = false) -> NSFont {
+        let base = digits ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+                          : NSFont.systemFont(ofSize: size, weight: weight)
+        return base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? base
+    }
+
+    /// Recent form: ▲ gained, ▼ lost, – unchanged, "new" when there is no history yet.
+    private func trend(_ entry: PanelEntry) -> (text: String, color: NSColor) {
+        guard let c = entry.change else { return (entry.isNew ? "new" : "", MmrPanel.faint) }
+        if c > 0 { return ("▲ \(c)", MmrPanel.green) }
+        if c < 0 { return ("▼ \(-c)", MmrPanel.red) }
+        return ("–", MmrPanel.faint)
+    }
+
+    /// Three columns: name (left), rating and trend (right-aligned, so digits line up).
+    private func makeContent(_ entries: [PanelEntry], title: String, scale: CGFloat) -> (NSAttributedString, CGFloat) {
+        let titleFont = font(10 * scale, .semibold)
+        let nameFont = font(12.5 * scale, .regular)
+        let mmrFont = font(12.5 * scale, .semibold, digits: true)
+        let trendFont = font(10.5 * scale, .medium, digits: true)
         func w(_ s: String, _ f: NSFont) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: f]).width) }
 
-        let nameCap: CGFloat = 150 * scale
-        let names = entries.map { truncate($0.name, font: nameFont, maxWidth: nameCap) }
-        let mmrs = entries.map { $0.rating.map { "\($0)" } ?? "<8000" }
-        let maxName = names.map { w($0, nameFont) }.max() ?? 0
-        let maxMmr = mmrs.map { w($0, mmrFont) }.max() ?? 0
-        let tab = maxName + 16 * scale
-        let contentWidth = max(tab + maxMmr, w(title, titleFont)) + 2
+        let names = entries.map { truncate($0.name, font: nameFont, maxWidth: 140 * scale) }
+        let mmrs = entries.map { e in e.rating.map { "\($0)" } ?? e.unranked }
+        let trends = entries.map { trend($0) }
+        let maxTrend = trends.map { w($0.text, trendFont) }.max() ?? 0
+        let mmrEnd = (names.map { w($0, nameFont) }.max() ?? 0) + 18 * scale + (mmrs.map { w($0, mmrFont) }.max() ?? 0)
+        let trendEnd = maxTrend > 0 ? mmrEnd + 10 * scale + maxTrend : mmrEnd
+        let contentWidth = max(trendEnd, w(title, titleFont) + 18 * scale) + 6   // the text field pads 2 pt per side
 
+        // One fixed line height, so rows with Chinese or Korean names are not taller.
         let row = NSMutableParagraphStyle()
-        row.tabStops = [NSTextTab(textAlignment: .left, location: tab)]
-        row.defaultTabInterval = tab
+        row.tabStops = [NSTextTab(textAlignment: .right, location: mmrEnd),
+                        NSTextTab(textAlignment: .right, location: trendEnd + 1)]
         row.lineBreakMode = .byClipping
-        row.paragraphSpacing = 1.5 * scale
-        let titleStyle = NSMutableParagraphStyle(); titleStyle.paragraphSpacing = 4 * scale
+        row.minimumLineHeight = 18.5 * scale
+        row.maximumLineHeight = 18.5 * scale
+        let titleStyle = NSMutableParagraphStyle(); titleStyle.paragraphSpacing = 2 * scale
 
         let res = NSMutableAttributedString()
-        res.append(NSAttributedString(string: title + "\n", attributes: [.font: titleFont, .foregroundColor: MmrPanel.gold, .paragraphStyle: titleStyle]))
+        func add(_ s: String, _ f: NSFont, _ c: NSColor, _ p: NSParagraphStyle) {
+            res.append(NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: c, .paragraphStyle: p]))
+        }
+        add(title, titleFont, MmrPanel.faint, titleStyle)
         for (i, e) in entries.enumerated() {
-            let suffix = i == entries.count - 1 ? "" : "\n"
-            let line = NSMutableAttributedString(string: names[i], attributes: [.font: nameFont, .foregroundColor: NSColor(white: 0.96, alpha: 1.0), .paragraphStyle: row])
-            line.append(NSAttributedString(string: "\t" + mmrs[i] + suffix, attributes: [.font: mmrFont, .foregroundColor: e.rating != nil ? MmrPanel.gold : MmrPanel.gray, .paragraphStyle: row]))
-            res.append(line)
+            let ranked = e.rating != nil
+            add("\n", nameFont, MmrPanel.faint, i == 0 ? titleStyle : row)
+            add(names[i], nameFont, ranked ? MmrPanel.primary : MmrPanel.secondary, row)
+            add("\t" + mmrs[i], mmrFont, ranked ? MmrPanel.primary : MmrPanel.faint, row)
+            if !trends[i].text.isEmpty { add("\t" + trends[i].text, trendFont, trends[i].color, row) }
         }
         return (res, contentWidth)
     }
 
-    private func layout(inset: CGFloat, contentW: CGFloat, textH: CGFloat) {
+    private func layout(contentW: CGFloat, textH: CGFloat) {
         guard let cv = panel?.contentView else { return }
         card.frame = cv.bounds
-        label.frame = NSRect(x: inset, y: inset, width: contentW, height: textH)
-        let cb = max(12, 13 * scale)
-        closeButton.frame = NSRect(x: card.bounds.width - cb - 4, y: card.bounds.height - cb - 4, width: cb, height: cb)
+        card.layer?.cornerRadius = 10 * scale
+        label.frame = NSRect(x: MmrPanel.baseInset.width * scale, y: MmrPanel.baseInset.height * scale,
+                             width: contentW, height: textH)
+        let cb = max(11, 12 * scale)
+        let gap = 7 * scale
+        closeButton.frame = NSRect(x: card.bounds.width - cb - gap, y: card.bounds.height - cb - gap, width: cb, height: cb)
     }
 
     // MARK: public
@@ -143,20 +192,16 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     func showPreview() {
         dismissed = false
         let region = Settings.region
-        let render: () -> Void = { [weak self] in
-            let top = RankService.shared.topPlayers(8)
-            let title = "Top 8 · \(region.short)"
-            if top.isEmpty {
-                self?.update(entries: [("Loading leaderboard…", nil)], title: title)
-            } else {
-                self?.update(entries: top.map { (name: $0.name, rating: Optional($0.rating)) }, title: title)
-            }
+        let title = "Top 8 · \(region.short)"
+        let render: (String) -> Void = { [weak self] placeholder in
+            let top = RankService.shared.topPlayers(8, region: region)
+            self?.update(entries: top.isEmpty ? [PanelEntry(name: placeholder)] : top, title: title)
         }
-        RankService.shared.prefetch(region: region, duos: false) { DispatchQueue.main.async { render() } }
-        render()
+        RankService.shared.prefetch(region: region, duos: false) { render("Leaderboard unavailable") }
+        render("Loading leaderboard…")
     }
 
-    func update(entries: [(name: String, rating: Int?)], title: String = "Opponents (MMR)") {
+    func update(entries: [PanelEntry], title: String = "Opponents") {
         guard !entries.isEmpty else { hide(); return }
         if dismissed { return }
         lastEntries = entries
@@ -164,13 +209,10 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         ensureWindow()
         guard let panel = panel else { return }
 
-        let inset = MmrPanel.baseInset * scale
         let (attr, contentW) = makeContent(entries, title: title, scale: scale)
-        label.attributedStringValue = attr
-        let textH = ceil(attr.boundingRect(with: NSSize(width: contentW + 2, height: .greatestFiniteMagnitude),
-                                           options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
-        let w = contentW + inset * 2
-        let h = textH + inset * 2
+        let textH = textHeight(attr, width: contentW + 2)
+        let w = contentW + MmrPanel.baseInset.width * scale * 2
+        let h = textH + MmrPanel.baseInset.height * scale * 2
 
         let leftX: CGFloat, topY: CGFloat
         if let saved = Settings.panelFrame {
@@ -184,7 +226,7 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         lastSetFrame = frame
         panel.setFrame(frame, display: true)
         applyingFrame = false
-        layout(inset: inset, contentW: contentW, textH: textH)
+        layout(contentW: contentW, textH: textH)
         panel.orderFront(nil)
     }
 
@@ -198,14 +240,27 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         if panel?.isVisible == true { update(entries: lastEntries, title: lastTitle) }
     }
 
+    /// Height the text field actually needs. NSTextField renders a few points taller
+    /// than NSAttributedString.boundingRect estimates; sizing from boundingRect left the
+    /// label too short and the text system dropped the last (8th) row. Measure via the
+    /// field itself so every row is guaranteed to fit.
+    private func textHeight(_ attr: NSAttributedString, width: CGFloat) -> CGFloat {
+        label.attributedStringValue = attr
+        label.preferredMaxLayoutWidth = width
+        return ceil(label.intrinsicContentSize.height)
+    }
+
     /// Keep the panel on a visible screen — a saved frame from a since-disconnected
     /// monitor or a higher resolution could otherwise place it entirely off-screen.
+    /// Pick the screen the panel *overlaps most* (not merely the one containing a
+    /// corner): with monitors arranged at negative coordinates, a corner-based choice
+    /// can fling the panel onto the wrong display and clip it against the seam.
     private func clampToScreen(_ frame: NSRect) -> NSRect {
-        let screens = NSScreen.screens
-        let anchor = NSPoint(x: frame.minX, y: frame.maxY - 1)
-        let screen = screens.first { $0.frame.contains(anchor) }
-            ?? screens.first { $0.frame.intersects(frame) }
-            ?? NSScreen.main
+        func overlap(_ s: NSScreen) -> CGFloat {
+            let i = s.visibleFrame.intersection(frame)
+            return i.isNull ? 0 : i.width * i.height
+        }
+        let screen = NSScreen.screens.max { overlap($0) < overlap($1) } ?? NSScreen.main
         guard let vis = screen?.visibleFrame else { return frame }
         var f = frame
         f.size.width = min(f.width, vis.width)
@@ -225,16 +280,13 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) {
         guard !applyingFrame, let panel = panel, !lastEntries.isEmpty else { return }
         let (_, naturalContentW) = makeContent(lastEntries, title: lastTitle, scale: 1.0)
-        let naturalW = naturalContentW + MmrPanel.baseInset * 2
+        let naturalW = naturalContentW + MmrPanel.baseInset.width * 2
         guard naturalW > 1 else { return }
         scale = max(MmrPanel.minScale, min(MmrPanel.maxScale, panel.frame.width / naturalW))
         // Re-render at the new scale, filling the window the user is dragging.
-        let inset = MmrPanel.baseInset * scale
         let (attr, contentW) = makeContent(lastEntries, title: lastTitle, scale: scale)
-        label.attributedStringValue = attr
-        let textH = ceil(attr.boundingRect(with: NSSize(width: contentW + 2, height: .greatestFiniteMagnitude),
-                                           options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
-        layout(inset: inset, contentW: contentW, textH: textH)
+        let textH = textHeight(attr, width: contentW + 2)
+        layout(contentW: contentW, textH: textH)
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {

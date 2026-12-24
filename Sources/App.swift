@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
         addItem(menu, "Auto-start with Hearthstone", #selector(toggleAutoStart), state: AutoStart.isInstalled)
+        addItem(menu, "Update ratings hourly in background", #selector(toggleBackgroundUpdate), state: BackgroundUpdate.isInstalled)
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -149,6 +150,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             AutoStart.remove()
         } else if let note = AutoStart.install() {
             showInfo(note)
+        }
+    }
+
+    @objc private func toggleBackgroundUpdate() {
+        if BackgroundUpdate.isInstalled {
+            BackgroundUpdate.remove()
+        } else if let error = BackgroundUpdate.install() {
+            showInfo(error)
         }
     }
 
