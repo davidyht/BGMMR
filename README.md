@@ -38,6 +38,13 @@ and launches it.
 to **Applications** → double-click **"First Run - read me.command"** once (needed because the
 app isn't notarized).
 
+## Update
+BGMMR looks for a new release on GitHub when it starts and once a day. If there is one, the menu-bar
+item shows **MMR ↑**. Choose **Update to …** in its menu: BGMMR downloads the release, compares it with
+the checksum on GitHub, replaces itself and restarts.
+
+Version 0.1.0 does not have this function. To update from 0.1.0, run the install command again.
+
 ## Use
 BGMMR lives in the **menu bar** (a small **"MMR"** item near the clock) — no Dock icon.
 
