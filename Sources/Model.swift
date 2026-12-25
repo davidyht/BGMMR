@@ -1,12 +1,14 @@
 import Foundation
 
-/// Accumulates opponents seen this game and drives the panel. Thread-safe.
+/// Accumulates players seen this game and drives the panel. Thread-safe.
 final class MmrModel {
     static let shared = MmrModel()
     private let lock = NSLock()
     private var seen = Set<String>()
     private var ordered = [String]()
     private var duos = false
+    private var me: String?                         // shown as the user's own row
+    private var myRatings = [String: Int]()         // "solo" and "duos", from the game
     private var emptyStreak = 0
     // Consecutive empty reads (~2s each) before we treat the game as over and clear.
     private static let emptyResetThreshold = 2
@@ -16,9 +18,9 @@ final class MmrModel {
         (n.split(separator: "#", maxSplits: 1).first.map(String.init) ?? n).lowercased()
     }
 
-    func setState(names: [String], mode: String) {
+    func setState(names: [String], mode: String, me: String?, myRatings: [String: Int]) {
         guard Settings.enabled else { return }
-        let ownKey = Settings.ownName.isEmpty ? nil : key(Settings.ownName)
+        let ownKeys = Set([Settings.showSelf ? "" : Settings.ownName, me ?? ""].filter { !$0.isEmpty }.map { key($0) })
 
         // No opponents visible (menu / between games). After a brief debounce, treat the
         // game as over and clear the list so the next game starts with a fresh panel.
@@ -33,15 +35,17 @@ final class MmrModel {
         emptyStreak = 0
         if mode == "duos" { duos = true } else if mode == "solo" { duos = false }
         let wasDuos = duos
+        self.me = me
+        self.myRatings = myRatings
         // A lobby whose visible players don't overlap the ones we're tracking is a new
         // game (e.g. teams repopulated without an empty gap) — drop the stale list first.
-        let incoming = Set(cleaned.map { key($0) }).subtracting(ownKey.map { [$0] } ?? [])
-        if !seen.isEmpty && seen.isDisjoint(with: incoming) {
+        let incoming = Set(cleaned.map { key($0) }).subtracting(ownKeys)
+        if !incoming.isEmpty && !seen.isEmpty && seen.isDisjoint(with: incoming) {
             seen.removeAll(); ordered.removeAll()
         }
         for n in cleaned {
             let k = key(n)
-            if k == ownKey { continue }
+            if ownKeys.contains(k) { continue }
             if !seen.contains(k) { seen.insert(k); ordered.append(n) }
         }
         lock.unlock()
@@ -54,9 +58,13 @@ final class MmrModel {
     }
 
     func publish() {
-        lock.lock(); let names = ordered; let isDuos = duos; lock.unlock()
+        lock.lock()
+        let names = ordered, isDuos = duos, me = Settings.showSelf ? self.me : nil
+        let myRating = myRatings[duos ? "duos" : "solo"]
+        lock.unlock()
         guard !names.isEmpty else { return }
-        let entries = RankService.shared.entries(for: names, region: Settings.region, duos: isDuos)
+        let entries = RankService.shared.entries(for: names, me: me, myRating: myRating,
+                                                 region: Settings.region, duos: isDuos)
         DispatchQueue.main.async { MmrPanel.shared.update(entries: entries) }
     }
 

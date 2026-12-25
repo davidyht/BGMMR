@@ -15,11 +15,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !runFirstRun() { NSApp.terminate(nil); return }
             Settings.firstRunDone = true
         }
-        HearthstoneWatcher.shared.start()
-        Updater.shared.onChange = { [weak self] in
-            self?.statusItem.button?.title = Updater.shared.available == nil ? "MMR" : "MMR ↑"
+        HearthstoneWatcher.shared.onStateChange = { [weak self] state in
+            self?.updateTitle()
+            MmrPanel.shared.setNotice(AppDelegate.notice(for: state))
+            if state == .unreadable { Updater.shared.check { _ in } }     // a fix may be out already
         }
+        HearthstoneWatcher.shared.start()
+        Updater.shared.onChange = { [weak self] in self?.updateTitle() }
         Updater.shared.start()
+    }
+
+    private func updateTitle() {
+        let state = HearthstoneWatcher.shared.state
+        let mark = AppDelegate.notice(for: state) != nil ? " ⚠" : Updater.shared.available != nil ? " ↑" : ""
+        statusItem.button?.title = "MMR" + mark
+    }
+
+    /// What the player must know, because no ratings will appear.
+    private static func notice(for state: HearthstoneWatcher.State) -> String? {
+        switch state {
+        case .unreadable: return "Cannot read this Hearthstone version. Look for an update in the MMR menu."
+        case .rosetta: return "Hearthstone runs under Rosetta. BGMMR needs the Apple Silicon version."
+        default: return nil
+        }
     }
 
     /// First-launch: disclaimer + region pick. Returns false if the user declines.
@@ -40,18 +58,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         disc.addButton(withTitle: "Quit")
         if disc.runModal() != .alertFirstButtonReturn { return false }
 
+        let detected = GameLog.region()
         let pick = NSAlert()
-        pick.messageText = "Select your region"
-        pick.informativeText = "Pick the region you play Battlegrounds on (used to look up MMRs)."
-        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 220, height: 26))
-        popup.addItems(withTitles: Region.allCases.map { $0.label })
-        if let idx = Region.allCases.firstIndex(of: Settings.region) { popup.selectItem(at: idx) }
-        pick.accessoryView = popup
+        pick.messageText = "Set up BGMMR"
+        pick.informativeText = "BGMMR looks up ratings on the leaderboard of your region. You can change both choices later in the MMR menu."
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 30, width: 280, height: 26))
+        popup.addItems(withTitles: ["Region: automatic" + (detected.map { " (\($0.short))" } ?? "")] + Region.allCases.map { $0.label })
+        let autoStart = NSButton(checkboxWithTitle: "Start and quit together with Hearthstone", target: nil, action: nil)
+        autoStart.frame = NSRect(x: 2, y: 0, width: 278, height: 22)
+        autoStart.state = .on
+        let choices = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 58))
+        choices.addSubview(popup)
+        choices.addSubview(autoStart)
+        pick.accessoryView = choices
         pick.addButton(withTitle: "Save")
-        if pick.runModal() == .alertFirstButtonReturn {
-            let r = Region.allCases[max(0, popup.indexOfSelectedItem)]
-            Settings.region = r
+        pick.runModal()
+        Settings.regionAuto = popup.indexOfSelectedItem <= 0
+        if Settings.regionAuto {
+            if let detected { Settings.region = detected }
+        } else {
+            Settings.region = Region.allCases[popup.indexOfSelectedItem - 1]
         }
+        if autoStart.state == .on, let note = AutoStart.install() { showInfo(note) }
         return true
     }
 
@@ -65,22 +93,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let status = NSMenuItem(title: statusLine(), action: nil, keyEquivalent: "")
         status.isEnabled = false
         menu.addItem(status)
+        if let end = RankService.shared.blockedUntil(Settings.region) {
+            let time = DateFormatter.localizedString(from: end, dateStyle: .none, timeStyle: .short)
+            menu.addItem(NSMenuItem(title: "Ratings: the server refuses requests, next try after \(time)", action: nil, keyEquivalent: ""))
+        }
         menu.addItem(.separator())
 
         addItem(menu, "Enabled", #selector(toggleEnabled), state: Settings.enabled)
 
         let regionMenu = NSMenu()
+        addItem(regionMenu, "Automatic" + (Settings.regionAuto ? " (\(Settings.region.short))" : ""),
+                #selector(setRegionAuto), state: Settings.regionAuto)
+        regionMenu.addItem(.separator())
         for r in Region.allCases {
             let it = NSMenuItem(title: r.label, action: #selector(setRegion(_:)), keyEquivalent: "")
             it.target = self; it.representedObject = r.rawValue
-            it.state = (Settings.region == r) ? .on : .off
+            it.state = (!Settings.regionAuto && Settings.region == r) ? .on : .off
             regionMenu.addItem(it)
         }
         let regionItem = NSMenuItem(title: "Region", action: nil, keyEquivalent: "")
         regionItem.submenu = regionMenu
         menu.addItem(regionItem)
 
-        addItem(menu, "Set your BattleTag… (\(Settings.ownName.isEmpty ? "none" : Settings.ownName))", #selector(setOwnName))
+        addItem(menu, "Show yourself in the list", #selector(toggleShowSelf), state: Settings.showSelf)
         let hsTitle = Settings.hearthstonePath.isEmpty
             ? "Set Hearthstone path… (auto-detect)"
             : "Hearthstone: \((Settings.hearthstonePath as NSString).lastPathComponent) — change…"
@@ -123,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .rosetta:    return "Hearthstone: under Rosetta — switch to Apple Silicon"
         case .connecting: return "Hearthstone: connecting…"
         case .connected:  return "Hearthstone: connected"
+        case .unreadable: return "Cannot read this Hearthstone version. Look for an update below."
         }
     }
 
@@ -134,26 +170,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func setRegion(_ sender: NSMenuItem) {
-        if let raw = sender.representedObject as? String, let r = Region(rawValue: raw) { Settings.region = r }
+        if let raw = sender.representedObject as? String, let r = Region(rawValue: raw) {
+            Settings.regionAuto = false
+            Settings.region = r
+        }
+    }
+
+    @objc private func setRegionAuto() {
+        Settings.regionAuto = true
+        if let r = GameLog.region() { Settings.region = r }
     }
 
     @objc private func showPreview() { MmrPanel.shared.showPreview() }
     @objc private func zoomIn() { MmrPanel.shared.zoom(by: 0.15) }
     @objc private func zoomOut() { MmrPanel.shared.zoom(by: -0.15) }
 
-    @objc private func setOwnName() {
-        let alert = NSAlert()
-        alert.messageText = "Your BattleTag"
-        alert.informativeText = "Enter your name (without #1234) so you're hidden from the opponent list. Leave blank to show everyone."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.stringValue = Settings.ownName
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            Settings.ownName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+    @objc private func toggleShowSelf() {
+        Settings.showSelf.toggle()
+        MmrModel.shared.publish()
     }
 
     @objc private func toggleAutoStart() {
