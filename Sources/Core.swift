@@ -6,13 +6,14 @@ enum Region: String, CaseIterable {
     case us = "US"
     case eu = "EU"
     case ap = "AP"
-    // China (NetEase) uses a different API and is not supported.
+    case cn = "CN"   // NetEase: a separate leaderboard API that lists only the top 500
 
     var label: String {
         switch self {
         case .us: return "Americas (NA)"
         case .eu: return "Europe (EU)"
         case .ap: return "Asia-Pacific (AP)"
+        case .cn: return "China (CN)"
         }
     }
     /// Short tag for display (the API still uses rawValue, i.e. "US" for Americas).
@@ -21,6 +22,7 @@ enum Region: String, CaseIterable {
         case .us: return "NA"
         case .eu: return "EU"
         case .ap: return "AP"
+        case .cn: return "CN"
         }
     }
 }
@@ -52,6 +54,11 @@ enum Settings {
         get { d.string(forKey: "hearthstonePath") ?? "" }
         set { d.set(newValue, forKey: "hearthstonePath") }
     }
+    /// Latest season known to exist on the CN leaderboard (its API has no "current season").
+    static var cnSeason: Int {
+        get { max(d.integer(forKey: "cnSeason"), 20) }
+        set { d.set(newValue, forKey: "cnSeason") }
+    }
     static var autoStart: Bool {
         get { d.object(forKey: "autoStart") as? Bool ?? false }
         set { d.set(newValue, forKey: "autoStart") }
@@ -77,102 +84,273 @@ enum Settings {
     }
 }
 
-// MARK: - Leaderboard service (Blizzard public API)
+// MARK: - Leaderboard service (public Blizzard and NetEase APIs)
 
 final class RankService {
     static let shared = RankService()
+
+    /// One region + mode leaderboard, as last loaded. Only touched on `queue`.
+    private final class Board {
+        var ratings = [String: Int]()                   // lowercased name -> rating
+        var changes = [String: Int]()                   // lowercased name -> recent change
+        var newcomers = Set<String>()                   // tracked, but not enough history yet
+        var top = [(name: String, rating: Int)]()       // original casing, sorted desc
+        var season = 0
+        var complete = false                            // false: some pages are missing
+        var loading = false
+        var nextLoad = Date.distantPast
+        var waiters = [() -> Void]()
+    }
+
+    private struct Page {
+        var rows: [(name: String, rating: Int)]
+        var totalPages: Int
+        var season: Int
+    }
+
+    private struct Loaded {
+        var rows: [String: (name: String, rating: Int)]  // by lowercased name
+        var ambiguous: Set<String>                       // names shared by several players
+        var season: Int
+        var complete: Bool
+    }
+
+    private static let refreshInterval: TimeInterval = 15 * 60
+    private static let retryInterval: TimeInterval = 60
+    private static let blockedInterval: TimeInterval = 10 * 60
+    private static let maxPages = 500
+    private static let batchSize = 20                   // pages requested at the same time
+    private static let cnPageSize = 25                  // fixed by the API
+
     private let queue = DispatchQueue(label: "bgmmr.rank")
-    private var cache = [String: Int]()                 // lowercased name -> rating
-    private var top = [(name: String, rating: Int)]()   // original casing, sorted desc
-    private var loadedKey: String?
-    private var loading = false
+    private var boards = [String: Board]()
+    private let blockLock = NSLock()
+    private var blockedUntil = [String: Date]()         // host -> when we may ask again
     private init() {}
 
-    /// Rating for a name if it's on the leaderboard (i.e. above the cutoff), else nil.
-    func rating(for name: String) -> Int? {
-        let key = name.split(separator: "#", maxSplits: 1).first.map(String.init)?.lowercased() ?? name.lowercased()
-        return queue.sync { cache[key] }
+    private static func mode(_ duos: Bool) -> String { duos ? "battlegroundsduo" : "battlegrounds" }
+
+    private func board(_ region: Region, _ duos: Bool) -> Board {
+        let key = "\(region.rawValue)-\(RankService.mode(duos))"
+        if let b = boards[key] { return b }
+        let b = Board()
+        boards[key] = b
+        return b
+    }
+
+    /// Panel rows for these players, highest rating first.
+    func entries(for names: [String], region: Region, duos: Bool) -> [PanelEntry] {
+        queue.sync {
+            let b = board(region, duos)
+            // Blizzard lists everyone from 8000 up; CN lists a fixed number of players.
+            let cutoff = region == .cn ? b.top.last?.rating : 8000
+            let unranked = b.top.isEmpty ? "…" : !b.complete ? "?" : cutoff.map { "<\($0)" } ?? "…"
+            return names.map { name -> PanelEntry in
+                let key = (name.split(separator: "#", maxSplits: 1).first.map(String.init) ?? name).lowercased()
+                return PanelEntry(name: name, rating: b.ratings[key], change: b.changes[key],
+                                  isNew: b.newcomers.contains(key), unranked: unranked)
+            }.sorted { ($0.rating ?? -1) > ($1.rating ?? -1) }
+        }
     }
 
     /// Highest-rated players currently loaded (for the preview panel).
-    func topPlayers(_ n: Int) -> [(name: String, rating: Int)] {
-        queue.sync { Array(top.prefix(n)) }
+    func topPlayers(_ n: Int, region: Region) -> [PanelEntry] {
+        queue.sync {
+            let b = board(region, false)
+            return b.top.prefix(n).map {
+                let key = $0.name.lowercased()
+                return PanelEntry(name: $0.name, rating: $0.rating, change: b.changes[key],
+                                  isNew: b.newcomers.contains(key))
+            }
+        }
     }
 
-    /// Loads the leaderboard for the region/mode once; calls onLoaded when the cache is ready.
+    /// True if the board was loaded completely.
+    func isLoaded(region: Region, duos: Bool) -> Bool { queue.sync { board(region, duos).complete } }
+
+    /// True while the region's server refuses our requests.
+    func isBlocked(_ region: Region) -> Bool { blockEnd(RankService.host(region)) != nil }
+
+    /// Loads the leaderboard if it is missing or stale. Calls onLoaded on the main queue when
+    /// the load ends, also if it failed; does not call it if the board is already fresh.
     func prefetch(region: Region, duos: Bool, onLoaded: @escaping () -> Void) {
-        let mode = duos ? "battlegroundsduo" : "battlegrounds"
-        let key = "\(region.rawValue)|\(mode)"
+        let mode = RankService.mode(duos)
         queue.async {
-            if self.loadedKey == key && !self.cache.isEmpty { return }
-            if self.loading { return }
-            self.loading = true
-            self.loadAllPages(region: region.rawValue, mode: mode) { rows in
+            let b = self.board(region, duos)
+            if b.loading { b.waiters.append(onLoaded); return }
+            guard Date() >= b.nextLoad else { return }
+            b.loading = true
+            b.waiters = [onLoaded]
+            self.load(region: region, mode: mode) { loaded in
                 self.queue.async {
-                    if !rows.isEmpty {
-                        self.cache = Dictionary(rows.map { ($0.0.lowercased(), $0.1) }, uniquingKeysWith: max)
-                        self.top = rows.sorted { $0.1 > $1.1 }.map { (name: $0.0, rating: $0.1) }
-                        self.loadedKey = key
-                    }
-                    self.loading = false
-                    // Notify off the rank queue: onLoaded (e.g. MmrModel.publish)
-                    // calls back into rating(for:)/topPlayers, which use queue.sync.
-                    // Running it here would be dispatch_sync on the queue we already
-                    // own → libdispatch traps and the app crashes.
-                    if !rows.isEmpty { DispatchQueue.main.async { onLoaded() } }
+                    if let loaded { self.store(loaded, in: b, name: "\(region.rawValue)-\(mode)") }
+                    let ok = loaded?.complete ?? false
+                    let wait = Date().addingTimeInterval(ok ? RankService.refreshInterval : RankService.retryInterval)
+                    b.nextLoad = max(wait, self.blockEnd(RankService.host(region)) ?? wait)
+                    b.loading = false
+                    // Notify off the rank queue: the callbacks call entries(for:)/topPlayers,
+                    // which use queue.sync and would trap on the queue we already own.
+                    let waiters = b.waiters
+                    b.waiters = []
+                    DispatchQueue.main.async { waiters.forEach { $0() } }
                 }
             }
         }
     }
 
-    private func url(_ region: String, _ mode: String, _ page: Int) -> URL? {
-        URL(string: "https://hearthstone.blizzard.com/en-us/api/community/leaderboardsData?region=\(region)&leaderboardId=\(mode)&page=\(page)")
+    private func store(_ loaded: Loaded, in b: Board, name: String) {
+        var top = loaded.rows.values.map { (name: $0.name, rating: $0.rating) }
+        var oldChanges = [String: Int]()
+        // Some pages failed: keep the previous rating of the players we did not get.
+        if !loaded.complete && loaded.season == b.season {
+            top += b.top.filter { loaded.rows[$0.name.lowercased()] == nil }
+            oldChanges = b.changes.filter { loaded.rows[$0.key] == nil }
+        }
+        b.top = top.sorted { $0.rating > $1.rating }
+        b.ratings = Dictionary(top.map { ($0.name.lowercased(), $0.rating) }, uniquingKeysWith: max)
+        b.complete = loaded.complete || (b.complete && loaded.season == b.season)
+        b.season = loaded.season
+        // A shared name has no single rating to follow, so it gets no trend.
+        let trackable = loaded.rows.filter { !loaded.ambiguous.contains($0.key) }.mapValues { $0.rating }
+        let changes = RatingHistory.standard.record(trackable, board: name, season: loaded.season)
+        b.newcomers = Set(trackable.keys).subtracting(changes.keys)
+        b.changes = changes.merging(oldChanges) { new, _ in new }
     }
 
-    // Returns original-cased (name, rating) rows, de-duplicated by lowercased name (max rating).
-    private func loadAllPages(region: String, mode: String, completion: @escaping ([(String, Int)]) -> Void) {
-        guard let firstURL = url(region, mode, 1) else { completion([]); return }
-        var req = URLRequest(url: firstURL); req.timeoutInterval = 20
-        URLSession.shared.dataTask(with: req) { data, _, _ in
-            guard let data, let first = RankService.parse(data) else { completion([]); return }
-            var merged = [String: (String, Int)]()   // lowercased -> (origName, rating)
-            func add(_ rows: [(String, Int)]) {
-                for (n, r) in rows {
-                    let k = n.lowercased()
-                    if let e = merged[k], e.1 >= r { continue }
-                    merged[k] = (n, r)
+    // MARK: loading
+
+    private func load(region: Region, mode: String, completion: @escaping (Loaded?) -> Void) {
+        if region == .cn {
+            loadCNFirstPage(mode: mode, season: Settings.cnSeason, previous: nil) { first in
+                guard let first else { completion(nil); return }
+                self.loadRest(after: first, completion: completion) { page, done in
+                    self.get(RankService.cnURL(mode, first.season, page),
+                             parse: { RankService.parseCN($0, season: first.season) }, completion: done)
                 }
             }
-            add(first.rows)
-            let total = min(first.totalPages, 100)
-            if total <= 1 { completion(Array(merged.values)); return }
-            let group = DispatchGroup()
-            let lock = NSLock()
-            for page in 2...total {
-                guard let u = self.url(region, mode, page) else { continue }
-                group.enter()
-                var r = URLRequest(url: u); r.timeoutInterval = 20
-                URLSession.shared.dataTask(with: r) { d, _, _ in
-                    defer { group.leave() }
-                    guard let d, let parsed = RankService.parse(d) else { return }
-                    lock.lock(); add(parsed.rows); lock.unlock()
-                }.resume()
+            return
+        }
+        let fetch: (Int, @escaping (Page?) -> Void) -> Void = { page, done in
+            self.get(RankService.globalURL(region, mode, page), parse: RankService.parseGlobal, completion: done)
+        }
+        fetch(1) { first in
+            guard let first, !first.rows.isEmpty else { completion(nil); return }
+            self.loadRest(after: first, completion: completion, fetch: fetch)
+        }
+    }
+
+    /// The CN API needs a season number, and a season that has not started returns no rows.
+    /// Step forward from the last known season until the next one is empty.
+    private func loadCNFirstPage(mode: String, season: Int, previous: Page?, completion: @escaping (Page?) -> Void) {
+        get(RankService.cnURL(mode, season, 1), parse: { RankService.parseCN($0, season: season) }) { page in
+            guard let page, !page.rows.isEmpty else { completion(previous); return }
+            Settings.cnSeason = season
+            self.loadCNFirstPage(mode: mode, season: season + 1, previous: page, completion: completion)
+        }
+    }
+
+    private func loadRest(after first: Page, completion: @escaping (Loaded?) -> Void,
+                          fetch: @escaping (Int, @escaping (Page?) -> Void) -> Void) {
+        var result = Loaded(rows: [:], ambiguous: [], season: first.season, complete: true)
+        func add(_ page: Page) {
+            for row in page.rows where !row.name.allSatisfy({ $0 == "*" }) {   // CN masks some names
+                let key = row.name.lowercased()
+                if let seen = result.rows[key] {
+                    // The same rating twice is one player who moved between pages mid-load.
+                    if seen.rating != row.rating { result.ambiguous.insert(key) }
+                    if seen.rating >= row.rating { continue }
+                }
+                result.rows[key] = row
             }
-            group.notify(queue: .global()) { completion(Array(merged.values)) }
+        }
+        add(first)
+        let last = min(first.totalPages, RankService.maxPages)
+        guard last > 1 else { completion(result); return }
+        let lock = NSLock()
+        // Batches, not one burst: a large board has about 300 pages, and the server blocks
+        // clients that ask for too much. If it does, the first failed batch is the last one.
+        func loadBatch(from start: Int) {
+            let pages = start...min(start + RankService.batchSize - 1, last)
+            let group = DispatchGroup()
+            for page in pages {
+                group.enter()
+                fetch(page) { loaded in
+                    lock.lock()
+                    if let loaded { add(loaded) } else { result.complete = false }
+                    lock.unlock()
+                    group.leave()
+                }
+            }
+            group.notify(queue: .global()) {
+                if pages.upperBound == last || !result.complete { completion(result); return }
+                loadBatch(from: pages.upperBound + 1)
+            }
+        }
+        loadBatch(from: 2)
+    }
+
+    /// Fetches and parses one page. Retries once, but not if the server refuses us (403/429):
+    /// then it leaves that host alone for a while.
+    private func get(_ url: URL, retry: Bool = true, parse: @escaping (Data) -> Page?,
+                     completion: @escaping (Page?) -> Void) {
+        let host = url.host ?? ""
+        if blockEnd(host) != nil { completion(nil); return }
+        var req = URLRequest(url: url); req.timeoutInterval = 20
+        URLSession.shared.dataTask(with: req) { data, response, _ in
+            if let page = data.flatMap(parse) { completion(page); return }
+            if let code = (response as? HTTPURLResponse)?.statusCode, code == 403 || code == 429 {
+                self.blockLock.lock()
+                self.blockedUntil[host] = Date().addingTimeInterval(RankService.blockedInterval)
+                self.blockLock.unlock()
+                NSLog("BGMMR: \(host) refused the request (\(code)); waiting before the next try")
+                completion(nil); return
+            }
+            guard retry else { completion(nil); return }
+            self.get(url, retry: false, parse: parse, completion: completion)
         }.resume()
     }
 
-    private static func parse(_ data: Data) -> (rows: [(String, Int)], totalPages: Int)? {
+    private func blockEnd(_ host: String) -> Date? {
+        blockLock.lock(); defer { blockLock.unlock() }
+        guard let end = blockedUntil[host], end > Date() else { return nil }
+        return end
+    }
+
+    private static func host(_ region: Region) -> String {
+        region == .cn ? "webapi.blizzard.cn" : "hearthstone.blizzard.com"
+    }
+
+    private static func globalURL(_ region: Region, _ mode: String, _ page: Int) -> URL {
+        URL(string: "https://hearthstone.blizzard.com/en-us/api/community/leaderboardsData?region=\(region.rawValue)&leaderboardId=\(mode)&page=\(page)")!
+    }
+
+    private static func cnURL(_ mode: String, _ season: Int, _ page: Int) -> URL {
+        URL(string: "https://webapi.blizzard.cn/hs-rank-api-server/api/game/ranks?page=\(page)&page_size=\(cnPageSize)&mode_name=\(mode)&season_id=\(season)")!
+    }
+
+    private static func parseGlobal(_ data: Data) -> Page? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let lb = json["leaderboard"] as? [String: Any],
               let rows = lb["rows"] as? [[String: Any]] else { return nil }
         let total = (lb["pagination"] as? [String: Any])?["totalPages"] as? Int ?? 1
-        var out = [(String, Int)]()
-        for row in rows {
-            if let acc = row["accountid"] as? String, let rating = row["rating"] as? Int {
-                out.append((acc, rating))
-            }
+        return Page(rows: parseRows(rows, name: "accountid", rating: "rating"),
+                    totalPages: total, season: json["seasonId"] as? Int ?? 0)
+    }
+
+    private static func parseCN(_ data: Data, season: Int) -> Page? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["code"] as? Int == 0,
+              let body = json["data"] as? [String: Any],
+              let total = body["total"] as? Int else { return nil }
+        let rows = body["list"] as? [[String: Any]] ?? []
+        return Page(rows: parseRows(rows, name: "battle_tag", rating: "score"),
+                    totalPages: (total + cnPageSize - 1) / cnPageSize, season: season)
+    }
+
+    private static func parseRows(_ rows: [[String: Any]], name: String, rating: String) -> [(name: String, rating: Int)] {
+        rows.compactMap { row in
+            guard let n = row[name] as? String, let r = row[rating] as? Int else { return nil }
+            return (name: n, rating: r)
         }
-        return (out, total)
     }
 }

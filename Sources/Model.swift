@@ -54,10 +54,9 @@ final class MmrModel {
     }
 
     func publish() {
-        lock.lock(); let names = ordered; lock.unlock()
+        lock.lock(); let names = ordered; let isDuos = duos; lock.unlock()
         guard !names.isEmpty else { return }
-        let entries = names.map { (name: $0, rating: RankService.shared.rating(for: $0)) }
-            .sorted { ($0.rating ?? -1) > ($1.rating ?? -1) }
+        let entries = RankService.shared.entries(for: names, region: Settings.region, duos: isDuos)
         DispatchQueue.main.async { MmrPanel.shared.update(entries: entries) }
     }
 

@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Settings.firstRunDone = true
         }
         HearthstoneWatcher.shared.start()
+        Updater.shared.onChange = { [weak self] in
+            self?.statusItem.button?.title = Updater.shared.available == nil ? "MMR" : "MMR ↑"
+        }
+        Updater.shared.start()
     }
 
     /// First-launch: disclaimer + region pick. Returns false if the user declines.
@@ -90,8 +94,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
         addItem(menu, "Auto-start with Hearthstone", #selector(toggleAutoStart), state: AutoStart.isInstalled)
+        addItem(menu, "Update ratings hourly in background", #selector(toggleBackgroundUpdate), state: BackgroundUpdate.isInstalled)
 
         menu.addItem(.separator())
+        if Updater.shared.installing {
+            menu.addItem(NSMenuItem(title: "Downloading update…", action: nil, keyEquivalent: ""))
+        } else if let update = Updater.shared.available {
+            addItem(menu, "Update to \(update.version) (restarts BGMMR)", #selector(installUpdate))
+        } else {
+            addItem(menu, "Check for updates (this is \(Updater.currentVersion))", #selector(checkForUpdates))
+        }
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
@@ -149,6 +161,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             AutoStart.remove()
         } else if let note = AutoStart.install() {
             showInfo(note)
+        }
+    }
+
+    @objc private func toggleBackgroundUpdate() {
+        if BackgroundUpdate.isInstalled {
+            BackgroundUpdate.remove()
+        } else if let error = BackgroundUpdate.install() {
+            showInfo(error)
+        }
+    }
+
+    @objc private func checkForUpdates() {
+        Updater.shared.check { [weak self] ok in
+            if !ok {
+                self?.showInfo("Could not reach GitHub. Try again later.")
+            } else if let update = Updater.shared.available {
+                self?.showInfo("BGMMR \(update.version) is available. Choose “Update to \(update.version)” in the MMR menu to install it.")
+            } else {
+                self?.showInfo("BGMMR \(Updater.currentVersion) is the latest version.")
+            }
+        }
+    }
+
+    @objc private func installUpdate() {
+        Updater.shared.install { [weak self] reason in
+            self?.showInfo("The update failed: \(reason)\n\nYou can download it by hand from the page that opens next.")
+            NSWorkspace.shared.open(Updater.releasesPage)
         }
     }
 
