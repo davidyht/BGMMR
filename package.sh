@@ -28,7 +28,10 @@ open "$APP"
 echo "BGMMR launched — look for 'MMR' in your menu bar."
 EOF
 chmod +x "$STAGE/First Run - read me.command"
-hdiutil create -volname "BGMMR" -srcfolder "$STAGE" -ov -format UDZO "$DIST/BGMMR.dmg" >/dev/null
+# Set the size: the one that hdiutil guesses can be too small ("No space left on device").
+SIZE=$(( $(du -sm "$STAGE" | cut -f1) + 64 ))
+hdiutil create -volname "BGMMR" -srcfolder "$STAGE" -size "${SIZE}m" -ov -format UDZO "$DIST/BGMMR.dmg" >/dev/null \
+    || { df -h "$DIST"; exit 1; }
 rm -rf "$STAGE"
 
 echo ""
