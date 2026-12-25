@@ -21,6 +21,7 @@ struct PanelEntry {
     var change: Int?            // recent rating change; nil: unknown
     var isNew = false           // tracked, but not enough history for a change yet
     var unranked = "…"          // shown when there is no rating
+    var isMessage = false       // `name` is a sentence, not a player
 }
 
 /// Draggable, resizable (zoomable) overlay card showing opponent MMRs.
@@ -44,6 +45,7 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     private var lastSetFrame: NSRect = .zero
     private var applyingFrame = false
     private var dismissed = false
+    private var notice: String?
     private var lastEntries: [PanelEntry] = []
     private var lastTitle = "Opponents"
     private var scale: CGFloat = 1.0
@@ -143,7 +145,7 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         let trendFont = font(10.5 * scale, .medium, digits: true)
         func w(_ s: String, _ f: NSFont) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: f]).width) }
 
-        let names = entries.map { truncate($0.name, font: nameFont, maxWidth: 140 * scale) }
+        let names = entries.map { $0.isMessage ? $0.name : truncate($0.name, font: nameFont, maxWidth: 140 * scale) }
         let mmrs = entries.map { e in e.rating.map { "\($0)" } ?? e.unranked }
         let trends = entries.map { trend($0) }
         let maxTrend = trends.map { w($0.text, trendFont) }.max() ?? 0
@@ -273,7 +275,20 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     func hide() { panel?.orderOut(nil) }
 
     /// Hide and clear the "user closed it" flag — called at match start/end so a new game shows it again.
-    func resetState() { dismissed = false; hide() }
+    func resetState() {
+        if notice != nil { return }
+        dismissed = false; hide()
+    }
+
+    /// Shows why BGMMR does not work, until the reason is gone (nil) or the user closes it.
+    func setNotice(_ text: String?) {
+        guard text != notice else { return }
+        notice = text
+        dismissed = false
+        if let text {
+            update(entries: [PanelEntry(name: text, unranked: "", isMessage: true)], title: "BGMMR")
+        } else { hide() }
+    }
 
     // MARK: NSWindowDelegate (corner-drag zoom)
 

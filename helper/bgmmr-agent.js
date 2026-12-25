@@ -97,19 +97,57 @@ function listElements(listObj) {
     return result;
 }
 
+// Everything that collect() reads by name. If a game patch removes one of these, no player
+// name can be read, and the app must tell the user instead of waiting for a match.
+const REQUIRED = [
+    ['PlayerLeaderboardManager', 's_instance'],
+    ['PlayerLeaderboardManager', 'm_teams'],
+    ['PlayerLeaderboardTeam', 'm_playerLeaderboardCards'],
+    ['PlayerLeaderboardCard', 'm_overlay'],
+    ['PlayerLeaderboardPlayerOverlay', 'm_heroActor'],
+    ['PlayerLeaderboardMainCardActor', 'm_playerNameText'],
+];
+
+function findMissing(image) {
+    for (const [cls, field] of REQUIRED) {
+        const klass = mono_class_from_name(image, cstr(''), cstr(cls));
+        if (klass.isNull()) return cls;
+        if (mono_class_get_field_from_name(klass, cstr(field)).isNull()) return cls + '.' + field;
+    }
+    return null;
+}
+
+function singleton(image, className) {
+    const klass = mono_class_from_name(image, cstr(''), cstr(className));
+    if (klass.isNull()) return NULL;
+    const field = mono_class_get_field_from_name(klass, cstr('s_instance'));
+    if (field.isNull()) return NULL;
+    const out = Memory.alloc(Process.pointerSize);
+    mono_field_static_get_value(mono_class_vtable(domain, klass), field, out);
+    return out.readPointer();
+}
+
+// The user's own BattleTag name, so that the app can leave them out of the opponent list.
+let me = null;
+function ownName(image) {
+    if (me) return me;
+    try {
+        let obj = singleton(image, 'BnetPresenceMgr');
+        for (const f of ['m_myPlayer', 'm_account', 'm_battleTag', 'm_name']) obj = getRefField(obj, f);
+        me = monoStringToJs(obj) || null;
+    } catch (e) {}
+    return me;
+}
+
+let missing;            // undefined until the game code is loaded
 function collect() {
     const names = [];
     const empty = { names: names, mode: 'unknown' };
     const image = findImage('Assembly-CSharp');
     if (image.isNull()) return empty;
-    const klass = mono_class_from_name(image, cstr(''), cstr('PlayerLeaderboardManager'));
-    if (klass.isNull()) return empty;
-    const vtable = mono_class_vtable(domain, klass);
-    const sField = mono_class_get_field_from_name(klass, cstr('s_instance'));
-    if (sField.isNull()) return empty;
-    const sBuf = Memory.alloc(Process.pointerSize);
-    mono_field_static_get_value(vtable, sField, sBuf);
-    const instance = sBuf.readPointer();
+    if (missing === undefined) missing = findMissing(image);
+    if (missing) empty.problem = 'missing ' + missing;
+    const instance = singleton(image, 'PlayerLeaderboardManager');
     if (instance.isNull()) return empty;
 
     const teams = getRefField(instance, 'm_teams');
@@ -132,14 +170,23 @@ function collect() {
             if (nm && nm.length > 0) names.push(nm);
         }
     }
-    return { names: names, mode: mode };
+    const result = { names: names, mode: mode, me: ownName(image) };
+    if (missing && names.length === 0) result.problem = empty.problem;
+    return result;
 }
+
+let failures = 0;
 
 function tick() {
     try {
         const r = collect();
-        send({ type: 'state', names: r.names, mode: r.mode });
-    } catch (e) { send({ type: 'error', error: '' + e }); }
+        failures = 0;
+        send({ type: 'state', names: r.names, mode: r.mode, me: r.me, problem: r.problem });
+    } catch (e) {
+        send({ type: 'error', error: '' + e });
+        // One failed read is normal while the game changes the list. Many in a row are not.
+        if (++failures >= 5) send({ type: 'state', names: [], mode: 'unknown', problem: '' + e });
+    }
 }
 
 tick();

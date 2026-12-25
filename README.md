@@ -29,9 +29,9 @@ Currently supports the **NA, EU, AP, and CN** servers.
 
 **One line (recommended):**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidyht/BGMMR/main/install.sh | bash
+curl -fsSL --retry 5 https://raw.githubusercontent.com/davidyht/BGMMR/main/install.sh | bash
 ```
-Downloads the latest release, installs to `/Applications`, clears the Gatekeeper quarantine,
+Downloads the latest release, closes BGMMR if it runs, installs to `/Applications`, clears the Gatekeeper quarantine,
 and launches it.
 
 **Or manually:** download `BGMMR.dmg` from the [Releases](../../releases) page → drag **BGMMR**
@@ -48,7 +48,8 @@ Version 0.1.0 does not have this function. To update from 0.1.0, run the install
 ## Use
 BGMMR lives in the **menu bar** (a small **"MMR"** item near the clock) — no Dock icon.
 
-1. On first launch: accept the disclaimer and pick your **region**.
+1. On first launch: accept the disclaimer. BGMMR selects your **region** automatically from
+   Hearthstone's log, and starts and quits together with the game. You can change both there.
 2. Click **MMR → Show panel preview** to see the panel (your region's current top 8). Drag it
    where you like; drag a corner (or **Zoom In/Out**) to scale it; the **✕** (shown when you
    point at the panel) closes it.
@@ -63,13 +64,19 @@ seconds each hour while your Mac is awake. Turn it off before you delete the app
 without enough history shows `new`. The arrows fill in as you play more. Unlisted players, and players
 who share a name with another ranked player, show nothing.
 
-Menu options: **Region**, **Set your BattleTag** (to hide yourself), **Auto-start with
+Menu options: **Region**, **Set your BattleTag** (only if you
+still see yourself in the list: BGMMR hides you automatically), **Auto-start with
 Hearthstone** (launches BGMMR when the game starts and quits when it closes), **Update ratings
 hourly in background** (keeps the rating history current when you do not play), and
 **Set Hearthstone path…** (only if auto-detect fails).
 
+## If no ratings appear
+If the menu-bar item shows **MMR ⚠**, BGMMR cannot read the game, and the panel and the menu say why.
+After a Hearthstone patch, this can mean that BGMMR needs an update: look for one in the menu. If
+there is none, please open an issue. If everyone shows `<8000`, make sure that **Region** is correct.
+
 ## How it works
-Opponent names come from Hearthstone's in-game leaderboard (read from memory via a bundled
+Opponent names and your own name come from Hearthstone (read from memory via a bundled
 Frida helper); MMRs come from the public leaderboard APIs of Blizzard and NetEase (CN). The two
 are matched by name. Rating history stays in `~/Library/Application Support/BGMMR/history`.
 

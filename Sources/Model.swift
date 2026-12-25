@@ -16,9 +16,9 @@ final class MmrModel {
         (n.split(separator: "#", maxSplits: 1).first.map(String.init) ?? n).lowercased()
     }
 
-    func setState(names: [String], mode: String) {
+    func setState(names: [String], mode: String, me: String?) {
         guard Settings.enabled else { return }
-        let ownKey = Settings.ownName.isEmpty ? nil : key(Settings.ownName)
+        let ownKeys = Set([Settings.ownName, me ?? ""].filter { !$0.isEmpty }.map { key($0) })
 
         // No opponents visible (menu / between games). After a brief debounce, treat the
         // game as over and clear the list so the next game starts with a fresh panel.
@@ -35,13 +35,13 @@ final class MmrModel {
         let wasDuos = duos
         // A lobby whose visible players don't overlap the ones we're tracking is a new
         // game (e.g. teams repopulated without an empty gap) — drop the stale list first.
-        let incoming = Set(cleaned.map { key($0) }).subtracting(ownKey.map { [$0] } ?? [])
-        if !seen.isEmpty && seen.isDisjoint(with: incoming) {
+        let incoming = Set(cleaned.map { key($0) }).subtracting(ownKeys)
+        if !incoming.isEmpty && !seen.isEmpty && seen.isDisjoint(with: incoming) {
             seen.removeAll(); ordered.removeAll()
         }
         for n in cleaned {
             let k = key(n)
-            if k == ownKey { continue }
+            if ownKeys.contains(k) { continue }
             if !seen.contains(k) { seen.insert(k); ordered.append(n) }
         }
         lock.unlock()

@@ -44,7 +44,13 @@ enum Settings {
         get { Region(rawValue: d.string(forKey: "region") ?? "") ?? .us }
         set { d.set(newValue.rawValue, forKey: "region") }
     }
-    /// Your BattleTag name (no #1234) so the panel can hide yourself. Optional.
+    /// Follow the region that Hearthstone logs in to. `region` then holds the last one seen.
+    static var regionAuto: Bool {
+        get { d.bool(forKey: "regionAuto") }
+        set { d.set(newValue, forKey: "regionAuto") }
+    }
+    /// Your BattleTag name (no #1234) so the panel can hide yourself. Optional: the helper also
+    /// reads it from the game.
     static var ownName: String {
         get { d.string(forKey: "ownName") ?? "" }
         set { d.set(newValue, forKey: "ownName") }
@@ -170,6 +176,9 @@ final class RankService {
 
     /// True while the region's server refuses our requests.
     func isBlocked(_ region: Region) -> Bool { blockEnd(RankService.host(region)) != nil }
+
+    /// When the region's server accepts requests again, or nil if it does not refuse them now.
+    func blockedUntil(_ region: Region) -> Date? { blockEnd(RankService.host(region)) }
 
     /// Loads the leaderboard if it is missing or stale. Calls onLoaded on the main queue when
     /// the load ends, also if it failed; does not call it if the board is already fresh.

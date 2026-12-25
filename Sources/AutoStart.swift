@@ -132,6 +132,7 @@ enum BackgroundUpdate {
         group.notify(queue: .main) {
             let ok = [false, true].allSatisfy { RankService.shared.isLoaded(region: region, duos: $0) }
             if ok { exit(0) }
+            NSLog("BGMMR: background update failed, \(attemptsLeft - 1) attempts left")
             if attemptsLeft <= 1 || RankService.shared.isBlocked(region) { exit(1) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 65) { update(attemptsLeft: attemptsLeft - 1) }
         }

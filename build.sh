@@ -9,7 +9,7 @@ HELP_ENT="$ROOT/helper.entitlements"
 
 # The updater compares this version with the latest release tag. A release build on GitHub
 # takes it from its tag, so the two always match.
-VERSION="0.2.0"
+VERSION="0.3.0"
 [ "${GITHUB_REF_TYPE:-}" = "tag" ] && VERSION="${GITHUB_REF_NAME#v}"
 
 [ -f "$DEVKIT/libfrida-core.a" ] || { echo "Run ./setup.sh first (frida devkit missing)"; exit 1; }
