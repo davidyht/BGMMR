@@ -21,10 +21,11 @@ struct PanelEntry {
     var change: Int?            // recent rating change; nil: unknown
     var isNew = false           // tracked, but not enough history for a change yet
     var unranked = "…"          // shown when there is no rating
+    var isMe = false            // the user's own row
     var isMessage = false       // `name` is a sentence, not a player
 }
 
-/// Draggable, resizable (zoomable) overlay card showing opponent MMRs.
+/// Draggable, resizable (zoomable) overlay card showing the MMRs of the lobby.
 final class MmrPanel: NSObject, NSWindowDelegate {
     static let shared = MmrPanel()
 
@@ -32,6 +33,7 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     private static let primary = NSColor(white: 1.0, alpha: 0.95)
     private static let secondary = NSColor(white: 1.0, alpha: 0.80)
     private static let faint = NSColor(white: 1.0, alpha: 0.42)
+    private static let own = NSColor(red: 0.56, green: 0.79, blue: 1.0, alpha: 1.0)
     private static let green = NSColor(red: 0.45, green: 0.86, blue: 0.56, alpha: 1.0)
     private static let red = NSColor(red: 1.0, green: 0.50, blue: 0.47, alpha: 1.0)
     private static let minScale: CGFloat = 0.6
@@ -47,7 +49,7 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     private var dismissed = false
     private var notice: String?
     private var lastEntries: [PanelEntry] = []
-    private var lastTitle = "Opponents"
+    private var lastTitle = "Players"
     private var scale: CGFloat = 1.0
 
     private override init() {
@@ -169,9 +171,10 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         add(title, titleFont, MmrPanel.faint, titleStyle)
         for (i, e) in entries.enumerated() {
             let ranked = e.rating != nil
+            let main = e.isMe ? MmrPanel.own : MmrPanel.primary
             add("\n", nameFont, MmrPanel.faint, i == 0 ? titleStyle : row)
-            add(names[i], nameFont, ranked ? MmrPanel.primary : MmrPanel.secondary, row)
-            add("\t" + mmrs[i], mmrFont, ranked ? MmrPanel.primary : MmrPanel.faint, row)
+            add(names[i], nameFont, ranked || e.isMe ? main : MmrPanel.secondary, row)
+            add("\t" + mmrs[i], mmrFont, ranked ? main : MmrPanel.faint, row)
             if !trends[i].text.isEmpty { add("\t" + trends[i].text, trendFont, trends[i].color, row) }
         }
         return (res, contentWidth)
@@ -203,7 +206,7 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         render("Loading leaderboard…")
     }
 
-    func update(entries: [PanelEntry], title: String = "Opponents") {
+    func update(entries: [PanelEntry], title: String = "Players") {
         guard !entries.isEmpty else { hide(); return }
         if dismissed { return }
         lastEntries = entries

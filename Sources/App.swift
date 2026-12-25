@@ -115,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         regionItem.submenu = regionMenu
         menu.addItem(regionItem)
 
-        addItem(menu, "Set your BattleTag… (\(Settings.ownName.isEmpty ? "automatic" : Settings.ownName))", #selector(setOwnName))
+        addItem(menu, "Show yourself in the list", #selector(toggleShowSelf), state: Settings.showSelf)
         let hsTitle = Settings.hearthstonePath.isEmpty
             ? "Set Hearthstone path… (auto-detect)"
             : "Hearthstone: \((Settings.hearthstonePath as NSString).lastPathComponent) — change…"
@@ -185,19 +185,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func zoomIn() { MmrPanel.shared.zoom(by: 0.15) }
     @objc private func zoomOut() { MmrPanel.shared.zoom(by: -0.15) }
 
-    @objc private func setOwnName() {
-        let alert = NSAlert()
-        alert.messageText = "Your BattleTag"
-        alert.informativeText = "BGMMR hides you from the opponent list automatically. If you still see yourself there, enter your name (without #1234)."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.stringValue = Settings.ownName
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            Settings.ownName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+    @objc private func toggleShowSelf() {
+        Settings.showSelf.toggle()
+        MmrModel.shared.publish()
     }
 
     @objc private func toggleAutoStart() {

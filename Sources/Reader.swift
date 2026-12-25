@@ -80,7 +80,8 @@ final class LeaderboardReader {
             lock.lock(); heard = true; broken = payload["problem"] is String; lock.unlock()
             // Forward every state, including empty ones: an empty set means no opponents
             // are visible (menu / between games) and lets the model clear the old list.
-            MmrModel.shared.setState(names: names, mode: mode, me: payload["me"] as? String)
+            MmrModel.shared.setState(names: names, mode: mode, me: payload["me"] as? String,
+                                     myRatings: payload["ratings"] as? [String: Int] ?? [:])
         }
     }
 }

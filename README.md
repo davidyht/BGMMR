@@ -12,12 +12,13 @@ Currently supports the **NA, EU, AP, and CN** servers.
 
 ## What it does
 - 🎯 Shows the **MMR of every opponent** in your Battlegrounds lobby, live during the match.
+- 🙋 Shows **your own MMR** too, in blue: the exact number from the game, also below 8000.
 - 🪟 A small **draggable, resizable** overlay that remembers its position and zoom.
 - 📈 **Recent form**: each opponent's rating change over the last 7 days (▲ up, ▼ down, – flat).
 - 👀 **Preview** your region's current **top 8** anytime — no game needed.
 - 🚀 **Auto-start with Hearthstone**: appears when you play, quits when you stop.
 - 🤝 **Standalone** — runs next to HSTracker (or any tracker, or on its own).
-- ⚙️ Works in **Solo & Duos**; hide yourself, pick your region, or set a custom Hearthstone path.
+- ⚙️ Works in **Solo & Duos**; pick your region, or set a custom Hearthstone path.
 
 ## Requirements
 - Apple Silicon Mac.
@@ -64,8 +65,7 @@ seconds each hour while your Mac is awake. Turn it off before you delete the app
 without enough history shows `new`. The arrows fill in as you play more. Unlisted players, and players
 who share a name with another ranked player, show nothing.
 
-Menu options: **Region**, **Set your BattleTag** (only if you
-still see yourself in the list: BGMMR hides you automatically), **Auto-start with
+Menu options: **Region**, **Show yourself in the list**, **Auto-start with
 Hearthstone** (launches BGMMR when the game starts and quits when it closes), **Update ratings
 hourly in background** (keeps the rating history current when you do not play), and
 **Set Hearthstone path…** (only if auto-detect fails).
@@ -76,8 +76,8 @@ After a Hearthstone patch, this can mean that BGMMR needs an update: look for on
 there is none, please open an issue. If everyone shows `<8000`, make sure that **Region** is correct.
 
 ## How it works
-Opponent names and your own name come from Hearthstone (read from memory via a bundled
-Frida helper); MMRs come from the public leaderboard APIs of Blizzard and NetEase (CN). The two
+Opponent names, your own name and your own MMR come from Hearthstone (read from memory via a bundled
+Frida helper); opponents' MMRs come from the public leaderboard APIs of Blizzard and NetEase (CN). The two
 are matched by name. Rating history stays in `~/Library/Application Support/BGMMR/history`.
 
 ## Build from source
