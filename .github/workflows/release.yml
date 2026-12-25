@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14   # Apple Silicon (arm64) — required: the helper + frida devkit are arm64
+    runs-on: macos-15   # Apple Silicon (arm64) — required: the helper + frida devkit are arm64
     steps:
       - uses: actions/checkout@v4
 
