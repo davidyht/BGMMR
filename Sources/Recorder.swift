@@ -192,6 +192,8 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private static let width = 1280, fps: Int32 = 10, bitrate = 500_000        // about 110 MB for 30 minutes
     private static let endScreen: TimeInterval = 8                             // keep the placement in the video
 
+    private static let quiet: TimeInterval = 10
+
     // Everything below is used only on this queue.
     private let queue = DispatchQueue(label: "net.bgmmr.recorder", qos: .utility)
     private var timer: DispatchSourceTimer?
@@ -202,6 +204,9 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var firstFrame: Double?                 // clock time of the first frame
     private var lastTime = CMTime.zero              // time of the last frame in the file
     private var lastImage: CVImageBuffer?
+    private var lastPicture = Date()                // when macOS sent the last new picture
+    private var pictures = 0                        // since the capture started
+    private var patience = MatchRecorder.quiet      // seconds without a new picture before a new start
     private var window: CGWindowID = 0
     private var height = 0                          // of the video; a new window can have another shape
     private var recordedMatch = 0
@@ -259,7 +264,7 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         if writer != nil, log.match != recordedMatch { save {}; return }        // the next match started already
         if log.inMatch {
             stopAt = nil
-            if stream != nil, windowReplaced() { recapture(); return }
+            if stream != nil, windowReplaced() || silent() { recapture(); return }
             if stream == nil, failedMatch != log.match, ScreenPermission.allowed { capture() }               // also after the window was replaced
         } else if writer != nil {
             if let stopAt { if Date() >= stopAt { save {} } } else { stopAt = Date() + MatchRecorder.endScreen }
@@ -277,6 +282,15 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                   let b = w[kCGWindowBounds] as? [String: Double] else { return false }
             return MatchRecorder.isGameSize(b["Width"] ?? 0, b["Height"] ?? 0)
         }
+    }
+
+    /// macOS can stop sending pictures without an error, and then only a new capture helps. A game that
+    /// shows a still picture looks the same from here, so wait longer after each try.
+    private func silent() -> Bool {
+        guard Date().timeIntervalSince(lastPicture) > patience else { return false }
+        NSLog("BGMMR: no new picture for \(Int(patience)) s, starting the capture again")
+        patience = min(patience * 2, 60)
+        return true
     }
 
     private static func isGameSize(_ width: Double, _ height: Double) -> Bool { width >= 640 && height >= 480 }
@@ -320,7 +334,7 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                     try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
                     s.startCapture { [self] error in
                         queue.async { [self] in
-                            if let error { NSLog("BGMMR: cannot record: \(error)") } else { stream = s }
+                            if let error { NSLog("BGMMR: cannot record: \(error)") } else { stream = s; lastPicture = Date(); pictures = 0 }
                             ready()
                         }
                     }
@@ -376,6 +390,9 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         guard type == .screen, b.isValid, b.imageBuffer != nil, let writer, let input,
               let info = CMSampleBufferGetSampleAttachmentsArray(b, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               info.first?[.status] as? Int == SCFrameStatus.complete.rawValue else { return }
+        lastPicture = Date()
+        pictures += 1
+        if pictures == 20 { patience = MatchRecorder.quiet }                    // the capture works again
         if firstFrame == nil {
             writer.startSession(atSourceTime: b.presentationTimeStamp)
             let age = CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock()) - b.presentationTimeStamp)

@@ -60,6 +60,8 @@ switch what {
 case "normal", "still": match(5, 3); wait(5); done()
 case "back2back": match(2, 2); match(4, 2); match(3, 3); wait(5); done()
 case "reopen": begin(); wait(4); for n in 1...4 { turn(n); wait(2); win.close(); wait(1); window(960, 540); wait(2) }; end(); wait(5); done()
+case "silent": begin(); wait(4); turn(1); wait(3); turn(2); wait(3)         // macOS stops sending pictures, without an error
+    try! r.stream!.removeStreamOutput(r, type: .screen); wait(6); turn(3); wait(3); turn(4); wait(3); end(); wait(5); done()
 case "quit": begin(); wait(4); turn(1); wait(3); turn(2); wait(3); done()
 case "crash": begin(); wait(4); turn(1); wait(12); turn(2); wait(12); kill(getpid(), SIGKILL)
 case "crashend": begin(); wait(4); turn(1); wait(12); turn(2); wait(12); kill(getpid(), SIGKILL)

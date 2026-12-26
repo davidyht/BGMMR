@@ -12,7 +12,7 @@ func checkVideos(_ run: String) -> Never {
     struct Point: Decodable { var t: Double; var turn: Int; var warp: Int? }
     let want: [(name: String, turns: [Int], warps: [Int], seconds: Double)] = [
         ("normal", [1, 2, 3, 4, 5], [3], 18), ("still", [1, 2, 3, 4, 5], [3], 18), ("back2back", [1, 2, 3], [3], 10),
-        ("reopen", [1, 2, 3, 4], [], 21), ("quit", [1, 2], [], 7), ("toggle", [1, 2], [], 5), ("emptied", [1, 2], [], 7),
+        ("reopen", [1, 2, 3, 4], [], 21), ("silent", [1, 2, 3, 4], [], 21), ("quit", [1, 2], [], 7), ("toggle", [1, 2], [], 5), ("emptied", [1, 2], [], 7),
         ("resize", [1, 2, 3, 4], [], 14), ("long", [1, 2, 3, 4, 5, 6, 7, 8], [], 46), ("crashend", [1, 2], [], 15), ("crash", [1, 2, 3], [], 3)]
     let video = { (u: URL) in CMTimeGetSeconds(AVURLAsset(url: u).duration) }
     for w in want {

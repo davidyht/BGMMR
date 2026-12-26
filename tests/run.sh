@@ -19,6 +19,7 @@ for a, b in [
     ('$0.owningApplication?.bundleIdentifier == kHearthstoneBundleID', '$0.owningApplication?.processID == getpid()'),
     ('width >= 640 && height >= 480', 'width >= 60 && height >= 60'),
     ('Bundle.main.url(forResource: "player", withExtension: "html")', 'Optional(URL(fileURLWithPath: "Resources/player.html"))'),
+    ('quiet: TimeInterval = 10', 'quiet: TimeInterval = 2'), ('private var stream: SCStream?', 'var stream: SCStream?'),
     ('smallest = 100_000', 'smallest = 1_000'),
     ('< 500_000_000', f'< (Int64({E}["THR"] ?? "") ?? 500_000_000)'),
     ('bitrate = 500_000', f'bitrate = Int({E}["RATE"] ?? "500000")!')]:
@@ -32,7 +33,7 @@ swiftc -O -target arm64-apple-macos14.4 "$T"/src/*.swift -o "$T/t" -framework Co
 one() {     # name of the folder, situation
   mkdir -p "$T/run/$1"; local out="${OUTDIR:-$T/run/$1/out}"; mkdir -p "$out"
   [ -f "$out/last-match.mp4" ] || echo old > "$out/last-match.mp4"
-  cp "$T/t" "$T/t-$1"
+  cp "$T/t" "$T/t-$1"; [ "$1" != still ] || export STILL=1
   OUT="$out" "$T/t-$1" "${2:-$1}" -hearthstonePath "$T/run/$1/Hearthstone.app" 2>>"$T/run/$1/err.txt" || true
 }
 for v in fill nospace; do
@@ -44,7 +45,7 @@ i=0; for n in normal still reopen; do IDX=$i one $n & i=$((i+1)); done
 (export IDX=3; one crash; one crash recover) & wait
 i=4; for n in quit toggle emptied; do IDX=$i one $n & i=$((i+1)); done
 (export IDX=7; one crashend; one crashend recoverend) & wait
-IDX=8 one resize & IDX=9 one back2back & IDX=10 FPS=60 one long &
+IDX=8 one resize & IDX=9 one back2back & IDX=10 FPS=60 one long & IDX=6 one silent &
 (export IDX=11; OUTDIR="$T/volnospace" one nospace; OUTDIR="$T/volfill" THR=0 RATE=40000000 FPS=30 NOISE=1 one fill) & wait
 for v in fill nospace; do mkdir -p "$T/run/$v/out"; cp "$T/vol$v"/*match* "$T/run/$v/out/"; hdiutil detach -quiet "$T/vol$v"; done
 echo; "$T/t" check "$T/run" || { grep -h BGMMR "$T"/run/*/err.txt | cut -c1-300 | sort | uniq -c | head -20; exit 1; }
