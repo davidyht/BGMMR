@@ -26,7 +26,8 @@ func checkVideos(_ run: String) -> Never {
         g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
         var wrong = [String]()
         for p in points where !(w.name == "crash" && p.turn < 3) {         // turns 1 and 2 are in the first part
-            let t = p.t + (p.warp == nil ? 1.6 : 0.6)
+            // In "still" the capture starts again now and then, and a picture can be up to 1 s late.
+            let t = p.t + (p.warp == nil ? 1.6 : 0.6) + (w.name == "still" ? 1 : 0)
             guard let image = try? g.copyCGImage(at: CMTime(seconds: t, preferredTimescale: 600), actualTime: nil),
                   let c = NSBitmapImageRep(cgImage: image).colorAt(x: image.width / 5, y: image.height * 2 / 5) else {
                 wrong.append("turn \(p.turn): no picture at \(t)"); continue

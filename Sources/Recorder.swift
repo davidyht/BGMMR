@@ -398,10 +398,11 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             let age = CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock()) - b.presentationTimeStamp)
             firstFrame = MatchRecorder.clock(Date() - age)
         }
-        // A repeated frame can be newer than this one, and the file needs rising times.
+        // A repeated frame can be newer than this one, and the file needs rising times. Then this
+        // picture is written with the next repeated frame.
+        lastImage = b.imageBuffer
         if b.presentationTimeStamp > lastTime, input.isReadyForMoreMediaData, input.append(b) {
             lastTime = b.presentationTimeStamp
-            lastImage = b.imageBuffer
         }
     }
 
