@@ -23,6 +23,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         HearthstoneWatcher.shared.start()
         Updater.shared.onChange = { [weak self] in self?.updateTitle() }
         Updater.shared.start()
+        if #available(macOS 13.0, *) { MatchRecorder.shared.refresh() }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard #available(macOS 13.0, *), Settings.recordMatch else { return .terminateNow }
+        MatchRecorder.shared.finish { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
     private func updateTitle() {
@@ -127,6 +134,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem(menu, "Zoom In", #selector(zoomIn), key: "+")
         addItem(menu, "Zoom Out", #selector(zoomOut), key: "-")
 
+        if #available(macOS 13.0, *) {
+            menu.addItem(.separator())
+            addItem(menu, "Record the last match as video" + (MatchRecorder.shared.isRecording ? " (recording)" : ""),
+                    #selector(toggleRecording), state: Settings.recordMatch)
+            if Settings.recordMatch, !ScreenPermission.allowed {
+                addItem(menu, "⚠ Allow screen recording for BGMMR…", #selector(allowRecording))
+            }
+            if let problem = MatchRecorder.shared.problem {
+                menu.addItem(NSMenuItem(title: "⚠ Not recorded: \(problem)", action: nil, keyEquivalent: ""))
+            }
+            if FileManager.default.fileExists(atPath: MatchRecorder.page.path) {
+                addItem(menu, "Watch the last match", #selector(watchLastMatch))
+            }
+        }
+
         menu.addItem(.separator())
         addItem(menu, "Auto-start with Hearthstone", #selector(toggleAutoStart), state: AutoStart.isInstalled)
         addItem(menu, "Update ratings hourly in background", #selector(toggleBackgroundUpdate), state: BackgroundUpdate.isInstalled)
@@ -188,6 +210,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleShowSelf() {
         Settings.showSelf.toggle()
         MmrModel.shared.publish()
+    }
+
+    @objc private func toggleRecording() {
+        guard #available(macOS 13.0, *) else { return }
+        Settings.recordMatch.toggle()
+        MatchRecorder.shared.refresh()
+        guard Settings.recordMatch else { return }
+        if !GameLogSetup.missing.isEmpty, !setUpGameLog() {
+            Settings.recordMatch = false
+            MatchRecorder.shared.refresh()
+            return
+        }
+        if !ScreenPermission.allowed { ScreenPermission.request() }
+    }
+
+    /// Returns false if the game log stays off.
+    private func setUpGameLog() -> Bool {
+        let a = NSAlert()
+        a.messageText = "Turn on Hearthstone's game log?"
+        a.informativeText = """
+        BGMMR needs this log to see when a match and each turn starts. HSTracker uses the same log. \
+        BGMMR adds the missing lines to:
+
+        \(GameLogSetup.missing.map { $0.path }.joined(separator: "\n"))
+
+        It takes effect the next time Hearthstone starts.
+        """
+        a.addButton(withTitle: "Turn On")
+        a.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { return false }
+        if let error = GameLogSetup.apply() { showInfo(error); return false }
+        return true
+    }
+
+    @objc private func allowRecording() { ScreenPermission.request() }
+
+    @objc private func watchLastMatch() {
+        if #available(macOS 13.0, *) { NSWorkspace.shared.open(MatchRecorder.page) }
     }
 
     @objc private func toggleAutoStart() {

@@ -1,0 +1,49 @@
+name: Test
+
+# Builds the app once, then starts it and tests the recorder on each macOS version.
+on:
+  push:
+    branches: [record-last-match]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./setup.sh
+      - run: ./build.sh
+      - run: ditto -c -k --keepParent build/BGMMR.app BGMMR.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: BGMMR.zip }
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-14, macos-15, macos-26] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app }
+      - name: Start and quit the app
+        run: |
+          sw_vers
+          ditto -x -k BGMMR.zip . && codesign --verify --deep --strict BGMMR.app
+          defaults write net.bgmmr.opponentmmr recordMatch -bool true
+          open BGMMR.app; sleep 15
+          pid=$(pgrep -x BGMMR) || { echo "BGMMR does not run"; ls ~/Library/Logs/DiagnosticReports; exit 1; }
+          BGMMR.app/Contents/MacOS/BGMMR --can-record && echo "may record" || echo "may not record"
+          kill -TERM $pid; for i in $(seq 20); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
+          ! kill -0 $pid 2>/dev/null && echo "quit after a signal"
+      - name: Recorder
+        if: always()
+        run: ./tests/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "videos-${{ matrix.os }}", path: build/test/run }

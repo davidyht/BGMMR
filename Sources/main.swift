@@ -10,6 +10,9 @@ if CommandLine.arguments.contains("--enable-background-updates") {
     exit(0)
 }
 
+// Asked by the running app, see ScreenPermission.
+if CommandLine.arguments.contains("--can-record") { exit(CGPreflightScreenCaptureAccess() ? 0 : 1) }
+
 // Single-instance guard: if another BGMMR is already running, bring it
 // forward and exit so we never end up with two menu-bar items / panels.
 if let me = Bundle.main.bundleIdentifier {
@@ -24,5 +27,10 @@ if let me = Bundle.main.bundleIdentifier {
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)   // menu-bar agent app, no Dock icon
 let delegate = AppDelegate()
+// The installer closes the app with a signal. Quit normally, so that a recording is saved.
+signal(SIGTERM, SIG_IGN)
+let onTerm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+onTerm.setEventHandler { NSApp.terminate(nil) }
+onTerm.resume()
 app.delegate = delegate
 app.run()

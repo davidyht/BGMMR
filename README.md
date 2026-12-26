@@ -17,6 +17,8 @@ Currently supports the **NA, EU, AP, and CN** servers.
 - 📈 **Recent form**: each opponent's rating change over the last 7 days (▲ up, ▼ down, – flat).
 - 👀 **Preview** your region's current **top 8** anytime — no game needed.
 - 🚀 **Auto-start with Hearthstone**: appears when you play, quits when you stop.
+- 🎬 **Record your last match** (optional): a small video with a checkpoint at each turn and at
+  each Timewarped Tavern, to review your game.
 - 🤝 **Standalone** — runs next to HSTracker (or any tracker, or on its own).
 - ⚙️ Works in **Solo & Duos**; pick your region, or set a custom Hearthstone path.
 
@@ -64,6 +66,21 @@ when you do not play, turn on **MMR → Update ratings hourly in background**. T
 seconds each hour while your Mac is awake. Turn it off before you delete the app. A player
 without enough history shows `new`. The arrows fill in as you play more. Unlisted players, and players
 who share a name with another ranked player, show nothing.
+
+### Record the last match
+Turn on **MMR → Record the last match as video**, and allow screen recording for BGMMR when macOS
+asks. From then on, BGMMR records each match by itself and keeps only the last one. After a match,
+choose **MMR → Watch the last match**. Each turn has a small mark under the video, and each Timewarped
+Tavern has a large one. Click a mark, or use ↑ ↓ for turns and 1 or 2 for the Timewarped Taverns.
+
+The video shows only the Hearthstone window, without sound, 1280 pixels wide at 10 frames per second.
+It takes about 110 MB for 30 minutes and stays on your Mac, in `~/Movies/BG last match`. To keep a
+match, copy the video before the next match ends. If BGMMR restarts during a match, the video before
+that stays beside it as `last-match-part-1.mp4`.
+
+This needs macOS 13 and Hearthstone's game log, which HSTracker also uses. If the log is off, BGMMR
+offers to turn it on. After an update of BGMMR, macOS needs the permission again: choose
+**⚠ Allow screen recording for BGMMR…** in the menu.
 
 Menu options: **Region**, **Show yourself in the list**, **Auto-start with
 Hearthstone** (launches BGMMR when the game starts and quits when it closes), **Update ratings
