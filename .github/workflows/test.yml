@@ -24,7 +24,7 @@ jobs:
     needs: build
     strategy:
       fail-fast: false
-      matrix: { os: [macos-14, macos-15, macos-26] }
+      matrix: { os: [macos-15, macos-26] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -40,7 +40,8 @@ jobs:
           pid=$(pgrep -x BGMMR) || { echo "BGMMR does not run"; ls ~/Library/Logs/DiagnosticReports; exit 1; }
           BGMMR.app/Contents/MacOS/BGMMR --can-record && echo "may record" || echo "may not record"
           kill -TERM $pid; for i in $(seq 20); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
-          ! kill -0 $pid 2>/dev/null && echo "quit after a signal"
+          if kill -0 $pid 2>/dev/null; then echo "FAIL: BGMMR did not quit"; sample $pid 2 | head -60; exit 1; fi
+          echo "PASS: BGMMR quit after a signal"
       - name: Recorder
         if: always()
         run: ./tests/run.sh

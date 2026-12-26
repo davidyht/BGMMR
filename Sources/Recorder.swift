@@ -237,11 +237,15 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    /// Closes the video file before the app quits. Calls back on the main queue.
+    /// Closes the video file before the app quits. Calls back on the main thread, but not through
+    /// the main queue: that queue stands still if one of its blocks asked the app to quit.
     func finish(_ done: @escaping () -> Void) {
         queue.async { [self] in
             timer?.cancel(); timer = nil
-            save { DispatchQueue.main.async(execute: done) }
+            save {
+                RunLoop.main.perform(inModes: [.common, .default, .modalPanel], block: done)
+                CFRunLoopWakeUp(CFRunLoopGetMain())
+            }
         }
     }
 
@@ -254,19 +258,27 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         if writer != nil, log.match != recordedMatch { save {}; return }        // the next match started already
         if log.inMatch {
             stopAt = nil
-            if stream != nil, !MatchRecorder.exists(window) { recapture(); return }
+            if stream != nil, windowReplaced() { recapture(); return }
             if stream == nil, failedMatch != log.match, ScreenPermission.allowed { capture() }               // also after the window was replaced
         } else if writer != nil {
             if let stopAt { if Date() >= stopAt { save {} } } else { stopAt = Date() + MatchRecorder.endScreen }
         }
     }
 
-    /// macOS does not say so when the window that it captures is gone.
-    private static func exists(_ id: CGWindowID) -> Bool {
-        var ids = [UnsafeRawPointer(bitPattern: UInt(id))]
-        let list = CFArrayCreate(nil, &ids, 1, nil)
-        return ((CGWindowListCreateDescriptionFromArray(list) as? [Any])?.count ?? 0) > 0
+    /// macOS does not say so when the window that it captures is gone, or when the game shows another one.
+    private func windowReplaced() -> Bool {
+        let all = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
+        let shown = { (w: [CFString: Any]) in w[kCGWindowIsOnscreen] as? Bool ?? false }
+        guard let mine = all.first(where: { $0[kCGWindowNumber] as? CGWindowID == window }) else { return true }
+        if shown(mine) { return false }
+        return all.contains { w in
+            guard shown(w), w[kCGWindowOwnerPID] as? pid_t == mine[kCGWindowOwnerPID] as? pid_t,
+                  let b = w[kCGWindowBounds] as? [String: Double] else { return false }
+            return MatchRecorder.isGameSize(b["Width"] ?? 0, b["Height"] ?? 0)
+        }
     }
+
+    private static func isGameSize(_ width: Double, _ height: Double) -> Bool { width >= 640 && height >= 480 }
 
     private func recapture() {
         guard let old = stream else { return }
@@ -282,8 +294,11 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { [self] content, error in
             queue.async { [self] in
                 let game = content?.windows.filter {
-                    $0.owningApplication?.bundleIdentifier == kHearthstoneBundleID && $0.frame.width >= 640 && $0.frame.height >= 480
-                }.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+                    $0.owningApplication?.bundleIdentifier == kHearthstoneBundleID && MatchRecorder.isGameSize($0.frame.width, $0.frame.height)
+                }.max {
+                    // A window on the screen first, then the largest one
+                    ($0.isOnScreen ? 1 : 0, $0.frame.width * $0.frame.height) < ($1.isOnScreen ? 1 : 0, $1.frame.width * $1.frame.height)
+                }
                 guard let game, timer != nil else { ready(); return }
                 let c = SCStreamConfiguration()
                 c.width = MatchRecorder.width
