@@ -23,7 +23,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         HearthstoneWatcher.shared.start()
         Updater.shared.onChange = { [weak self] in self?.updateTitle() }
         Updater.shared.start()
-        if #available(macOS 13.0, *) { MatchRecorder.shared.refresh() }
+        if #available(macOS 13.0, *) {
+            MatchRecorder.shared.onProblem = { [weak self] in self?.updateTitle() }
+            MatchRecorder.shared.refresh()
+        }
+        updateTitle()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -32,9 +36,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return .terminateLater
     }
 
+    /// Recording is on, but the last match was not recorded or the next one will not be.
+    private var cannotRecord: Bool {
+        guard #available(macOS 13.0, *), Settings.recordMatch else { return false }
+        return !ScreenPermission.allowed || MatchRecorder.shared.problem != nil
+    }
+
     private func updateTitle() {
         let state = HearthstoneWatcher.shared.state
-        let mark = AppDelegate.notice(for: state) != nil ? " ⚠" : Updater.shared.available != nil ? " ↑" : ""
+        let mark = AppDelegate.notice(for: state) != nil || cannotRecord ? " ⚠" : Updater.shared.available != nil ? " ↑" : ""
         statusItem.button?.title = "MMR" + mark
     }
 
@@ -214,6 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleRecording() {
         guard #available(macOS 13.0, *) else { return }
+        defer { updateTitle() }
         Settings.recordMatch.toggle()
         MatchRecorder.shared.refresh()
         guard Settings.recordMatch else { return }

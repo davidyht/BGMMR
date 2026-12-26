@@ -213,7 +213,8 @@ final class MatchRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Shown in the menu.
     private(set) var isRecording = false
 
-    private(set) var problem: String?
+    private(set) var problem: String? { didSet { onProblem?() } }
+    var onProblem: (() -> Void)?
     private var failedMatch = 0                     // do not try again in this match
 
     /// Starts or stops the work according to the setting.
