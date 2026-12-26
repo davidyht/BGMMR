@@ -33,7 +33,8 @@ swiftc -O -target arm64-apple-macos14.4 "$T"/src/*.swift -o "$T/t" -framework Co
 one() {     # name of the folder, situation
   mkdir -p "$T/run/$1"; local out="${OUTDIR:-$T/run/$1/out}"; mkdir -p "$out"
   [ -f "$out/last-match.mp4" ] || echo old > "$out/last-match.mp4"
-  cp "$T/t" "$T/t-$1"; [ "$1" != still ] || export STILL=1
+  rm -f "$T/t-$1"; cp "$T/t" "$T/t-$1"       # macOS stops a program whose file was overwritten
+  [ "$1" != still ] || export STILL=1
   OUT="$out" "$T/t-$1" "${2:-$1}" -hearthstonePath "$T/run/$1/Hearthstone.app" 2>>"$T/run/$1/err.txt" || true
 }
 for v in fill nospace; do
