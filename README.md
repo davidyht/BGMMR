@@ -79,8 +79,8 @@ match, copy the video before the next match ends. If BGMMR restarts during a mat
 that stays beside it as `last-match-part-1.mp4`.
 
 This needs macOS 13 and Hearthstone's game log, which HSTracker also uses. If the log is off, BGMMR
-offers to turn it on. After an update of BGMMR, macOS needs the permission again. The menu bar then
-shows **MMR ⚠**: choose **⚠ Allow screen recording for BGMMR…** in the menu.
+offers to turn it on. After an update of BGMMR, macOS needs the permission again, and BGMMR asks for it
+when it starts. Until you allow it, the menu bar shows **MMR ⚠**.
 
 Menu options: **Region**, **Show yourself in the list**, **Auto-start with
 Hearthstone** (launches BGMMR when the game starts and quits when it closes), **Update ratings

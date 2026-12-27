@@ -158,6 +158,11 @@ enum ScreenPermission {
     static var allowed: Bool { CGPreflightScreenCaptureAccess() }
     private static var timer: Timer?
 
+    /// An update of BGMMR loses the permission, and a full-screen game hides the warning in the menu bar.
+    static func askAtLaunch() {
+        if !allowed, !givenSinceLaunch() { request() }
+    }
+
     /// Asks for the permission, and restarts BGMMR when the user gives it.
     static func request() {
         if givenSinceLaunch() { Updater.restart(); return }

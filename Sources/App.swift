@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if #available(macOS 13.0, *) {
             MatchRecorder.shared.onProblem = { [weak self] in self?.updateTitle() }
             MatchRecorder.shared.refresh()
+            if Settings.recordMatch { ScreenPermission.askAtLaunch() }
         }
         updateTitle()
     }
