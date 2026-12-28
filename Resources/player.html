@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Last match</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; height:100vh; display:flex; flex-direction:column; background:#141312; color:#ece9e4; font:14px/1.3 -apple-system, "PingFang SC", sans-serif; font-variant-numeric:tabular-nums }
+video { flex:1; min-height:0; width:100%; background:#000; cursor:pointer }
+#bar { position:relative; height:84px; margin:0 26px }
+#track { position:absolute; left:0; right:0; top:40px; height:6px; border-radius:3px; background:#3b3835; cursor:pointer }
+#track::before { content:""; position:absolute; inset:-9px 0 }
+#fill { position:absolute; inset:0 auto 0 0; width:0; border-radius:3px; background:#a39c92; pointer-events:none }
+#bar button { position:absolute; transform:translateX(-50%); border:0; background:none; color:inherit; font:inherit; cursor:pointer; padding:0 }
+.turn { top:36px; width:26px; height:40px }
+.turn::before { content:""; display:block; width:3px; height:14px; margin:0 auto 4px; border-radius:2px; background:#ece9e4 }
+#bar .warp { top:6px; height:70px; min-width:30px; color:#f2c14e; font-weight:600; white-space:nowrap }
+.warp::before { content:""; display:block; width:16px; height:16px; margin:5px auto 9px; border-radius:3px; background:#f2c14e; transform:rotate(45deg); box-shadow:0 0 0 3px #141312 }
+#bar button.now { color:#fff } #bar .turn.now { font-weight:700 }
+#bar button:focus-visible, #track:focus-visible { outline:2px solid #f2c14e; border-radius:5px }
+footer { display:flex; gap:22px; flex-wrap:wrap; padding:0 26px 14px; color:#a39c92 }
+#time { color:#ece9e4 }
+</style>
+<video id="v" src="last-match.mp4?v=VERSION" preload="auto" playsinline></video>
+<div id="bar"><div id="track"><div id="fill"></div></div></div>
+<footer><span id="time">0:00</span><span id="help"></span></footer>
+<script>
+const P = /*POINTS*/[], v = document.getElementById("v"), bar = document.getElementById("bar"), track = document.getElementById("track");
+const mmss = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+const go = t => { v.currentTime = Math.max(0, Math.min(v.duration || 0, t)); };
+const at = () => P.findLastIndex(p => p.t <= v.currentTime + 0.3);
+document.getElementById("help").textContent = P.length
+  ? "↑ ↓ previous or next turn · 1 and 2: 时空扭曲 · ← → 5 seconds · space: play or pause"
+  : "This video has no checkpoints. · ← → 5 seconds · space: play or pause";
+v.onloadedmetadata = () => {
+  for (const p of P) {
+    const b = document.createElement("button");
+    b.className = p.warp ? "warp" : "turn";
+    b.style.left = p.t / v.duration * 100 + "%";
+    b.textContent = p.warp ? "时空扭曲 " + p.warp : p.turn;
+    b.title = (p.warp ? "时空扭曲 " + p.warp + ", " : "") + "turn " + p.turn + ", " + mmss(p.t);
+    b.onclick = () => { go(p.t); b.blur(); };
+    p.b = b; bar.append(b);
+  }
+  tick();
+};
+function tick() {
+  document.getElementById("fill").style.width = v.currentTime / v.duration * 100 + "%";
+  const i = at(), p = P[i];
+  document.getElementById("time").textContent = `${mmss(v.currentTime)} / ${mmss(v.duration)}` + (p ? ` · turn ${p.turn}` : "");
+  P.forEach((q, j) => q.b && q.b.classList.toggle("now", j === i));
+}
+v.ontimeupdate = v.onseeked = tick;
+v.onclick = () => v.paused ? v.play() : v.pause();
+track.onpointerdown = e => {
+  const move = e => { const r = track.getBoundingClientRect(); go((e.clientX - r.left) / r.width * v.duration); };
+  move(e); track.setPointerCapture(e.pointerId); track.onpointermove = move;
+  track.onpointerup = () => track.onpointermove = null;
+};
+addEventListener("keydown", e => {
+  const i = at(), k = e.key;
+  if (k === " ") v.onclick();
+  else if (k === "ArrowRight") go(v.currentTime + 5);
+  else if (k === "ArrowLeft") go(v.currentTime - 5);
+  else if (k === "ArrowDown") { const n = P[i + 1]; if (n) go(n.t); }
+  else if (k === "ArrowUp") { const n = P[i] && v.currentTime - P[i].t > 3 ? P[i] : P[i - 1]; go(n ? n.t : 0); }
+  else if (k === "1" || k === "2") { const n = P.find(p => p.warp === +k); if (n) go(n.t); }
+  else return;
+  e.preventDefault();
+});
+</script>
+</html>

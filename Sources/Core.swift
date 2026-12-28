@@ -74,6 +74,10 @@ enum Settings {
         get { d.object(forKey: "autoStart") as? Bool ?? false }
         set { d.set(newValue, forKey: "autoStart") }
     }
+    static var recordMatch: Bool {
+        get { d.bool(forKey: "recordMatch") }
+        set { d.set(newValue, forKey: "recordMatch") }
+    }
     static var panelScale: Double {
         get { let v = d.double(forKey: "panelScale"); return v > 0 ? v : 1.0 }
         set { d.set(newValue, forKey: "panelScale") }

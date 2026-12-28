@@ -115,7 +115,7 @@ final class Updater {
     }
 
     /// Opens the new app after this process ends: the single-instance guard would stop it before.
-    private static func restart() {
+    static func restart() {
         LeaderboardReader.shared.stop()
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -125,7 +125,7 @@ final class Updater {
         NSApp.terminate(nil)
     }
 
-    private static func run(_ tool: String, _ args: [String]) -> Bool {
+    static func run(_ tool: String, _ args: [String]) -> Bool {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args
