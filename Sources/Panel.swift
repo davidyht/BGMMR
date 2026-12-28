@@ -21,9 +21,11 @@ struct PanelEntry {
     var change: Int?            // recent rating change; nil: unknown
     var isNew = false           // tracked, but not enough history for a change yet
     var unranked = "…"          // shown when there is no rating
+    var isMe = false            // the user's own row
+    var isMessage = false       // `name` is a sentence, not a player
 }
 
-/// Draggable, resizable (zoomable) overlay card showing opponent MMRs.
+/// Draggable, resizable (zoomable) overlay card showing the MMRs of the lobby.
 final class MmrPanel: NSObject, NSWindowDelegate {
     static let shared = MmrPanel()
 
@@ -31,6 +33,7 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     private static let primary = NSColor(white: 1.0, alpha: 0.95)
     private static let secondary = NSColor(white: 1.0, alpha: 0.80)
     private static let faint = NSColor(white: 1.0, alpha: 0.42)
+    private static let own = NSColor(red: 0.56, green: 0.79, blue: 1.0, alpha: 1.0)
     private static let green = NSColor(red: 0.45, green: 0.86, blue: 0.56, alpha: 1.0)
     private static let red = NSColor(red: 1.0, green: 0.50, blue: 0.47, alpha: 1.0)
     private static let minScale: CGFloat = 0.6
@@ -44,8 +47,9 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     private var lastSetFrame: NSRect = .zero
     private var applyingFrame = false
     private var dismissed = false
+    private var notice: String?
     private var lastEntries: [PanelEntry] = []
-    private var lastTitle = "Opponents"
+    private var lastTitle = "Players"
     private var scale: CGFloat = 1.0
 
     private override init() {
@@ -143,7 +147,7 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         let trendFont = font(10.5 * scale, .medium, digits: true)
         func w(_ s: String, _ f: NSFont) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: f]).width) }
 
-        let names = entries.map { truncate($0.name, font: nameFont, maxWidth: 140 * scale) }
+        let names = entries.map { $0.isMessage ? $0.name : truncate($0.name, font: nameFont, maxWidth: 140 * scale) }
         let mmrs = entries.map { e in e.rating.map { "\($0)" } ?? e.unranked }
         let trends = entries.map { trend($0) }
         let maxTrend = trends.map { w($0.text, trendFont) }.max() ?? 0
@@ -167,9 +171,10 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         add(title, titleFont, MmrPanel.faint, titleStyle)
         for (i, e) in entries.enumerated() {
             let ranked = e.rating != nil
+            let main = e.isMe ? MmrPanel.own : MmrPanel.primary
             add("\n", nameFont, MmrPanel.faint, i == 0 ? titleStyle : row)
-            add(names[i], nameFont, ranked ? MmrPanel.primary : MmrPanel.secondary, row)
-            add("\t" + mmrs[i], mmrFont, ranked ? MmrPanel.primary : MmrPanel.faint, row)
+            add(names[i], nameFont, ranked || e.isMe ? main : MmrPanel.secondary, row)
+            add("\t" + mmrs[i], mmrFont, ranked ? main : MmrPanel.faint, row)
             if !trends[i].text.isEmpty { add("\t" + trends[i].text, trendFont, trends[i].color, row) }
         }
         return (res, contentWidth)
@@ -201,7 +206,7 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         render("Loading leaderboard…")
     }
 
-    func update(entries: [PanelEntry], title: String = "Opponents") {
+    func update(entries: [PanelEntry], title: String = "Players") {
         guard !entries.isEmpty else { hide(); return }
         if dismissed { return }
         lastEntries = entries
@@ -273,7 +278,20 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     func hide() { panel?.orderOut(nil) }
 
     /// Hide and clear the "user closed it" flag — called at match start/end so a new game shows it again.
-    func resetState() { dismissed = false; hide() }
+    func resetState() {
+        if notice != nil { return }
+        dismissed = false; hide()
+    }
+
+    /// Shows why BGMMR does not work, until the reason is gone (nil) or the user closes it.
+    func setNotice(_ text: String?) {
+        guard text != notice else { return }
+        notice = text
+        dismissed = false
+        if let text {
+            update(entries: [PanelEntry(name: text, unranked: "", isMessage: true)], title: "BGMMR")
+        } else { hide() }
+    }
 
     // MARK: NSWindowDelegate (corner-drag zoom)
 

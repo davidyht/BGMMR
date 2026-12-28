@@ -37,7 +37,7 @@ jobs:
 
             **One line:**
             ```
-            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | bash
+            curl -fsSL --retry 5 https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | bash
             ```
 
             **Or manually:** download `BGMMR.dmg`, drag BGMMR to Applications, then

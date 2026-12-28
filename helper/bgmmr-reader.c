@@ -13,6 +13,7 @@
 #include <signal.h>
 
 static GMainLoop *loop = NULL;
+static volatile gboolean script_dead = FALSE;
 
 static gboolean stop(gpointer user_data) { (void) user_data; g_main_loop_quit(loop); return FALSE; }
 static void on_signal(int signo) { (void) signo; g_idle_add(stop, NULL); }
@@ -36,6 +37,12 @@ static void on_message(FridaScript *script, const gchar *message, GBytes *data, 
             fflush(stdout);
         } else {
             fprintf(stderr, "bgmmr-js: %s\n", message);
+            /* An uncaught exception: the script is dead (for example, it loaded before the
+             * game's Mono runtime). Exit, so that BGMMR starts a new reader. */
+            if (type != NULL && strcmp(type, "error") == 0) {
+                script_dead = TRUE;     /* the main loop may not run yet */
+                g_idle_add(stop, NULL);
+            }
         }
     }
     g_object_unref(parser);
@@ -94,7 +101,7 @@ int main(int argc, char *argv[]) {
     }
     fprintf(stderr, "bgmmr: attached to %u, streaming names\n", target_pid);
 
-    g_main_loop_run(loop);
+    if (!script_dead) g_main_loop_run(loop);
 
     frida_script_unload_sync(script, NULL, NULL);
     frida_unref(script);
@@ -104,5 +111,5 @@ int main(int argc, char *argv[]) {
     frida_device_manager_close_sync(manager, NULL, NULL);
     frida_unref(manager);
     g_main_loop_unref(loop);
-    return 0;
+    return script_dead ? 6 : 0;
 }

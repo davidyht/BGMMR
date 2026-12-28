@@ -44,7 +44,18 @@ enum Settings {
         get { Region(rawValue: d.string(forKey: "region") ?? "") ?? .us }
         set { d.set(newValue.rawValue, forKey: "region") }
     }
-    /// Your BattleTag name (no #1234) so the panel can hide yourself. Optional.
+    /// Follow the region that Hearthstone logs in to. `region` then holds the last one seen.
+    static var regionAuto: Bool {
+        get { d.bool(forKey: "regionAuto") }
+        set { d.set(newValue, forKey: "regionAuto") }
+    }
+    /// Show the user's own row in the panel. People who entered their name in an older version
+    /// did it to hide themselves, so they stay hidden.
+    static var showSelf: Bool {
+        get { d.object(forKey: "showSelf") as? Bool ?? ownName.isEmpty }
+        set { d.set(newValue, forKey: "showSelf") }
+    }
+    /// Your BattleTag name (no #1234), entered in a version that could not read it from the game.
     static var ownName: String {
         get { d.string(forKey: "ownName") ?? "" }
         set { d.set(newValue, forKey: "ownName") }
@@ -138,18 +149,32 @@ final class RankService {
         return b
     }
 
-    /// Panel rows for these players, highest rating first.
-    func entries(for names: [String], region: Region, duos: Bool) -> [PanelEntry] {
+    /// Panel rows for these players, highest rating first. `myRating` is the user's rating
+    /// from the game: it is exact, and it exists also below the leaderboard's cutoff.
+    func entries(for names: [String], me: String? = nil, myRating: Int? = nil,
+                 region: Region, duos: Bool) -> [PanelEntry] {
         queue.sync {
             let b = board(region, duos)
             // Blizzard lists everyone from 8000 up; CN lists a fixed number of players.
             let cutoff = region == .cn ? b.top.last?.rating : 8000
             let unranked = b.top.isEmpty ? "…" : !b.complete ? "?" : cutoff.map { "<\($0)" } ?? "…"
-            return names.map { name -> PanelEntry in
+            func row(_ name: String) -> PanelEntry {
                 let key = (name.split(separator: "#", maxSplits: 1).first.map(String.init) ?? name).lowercased()
                 return PanelEntry(name: name, rating: b.ratings[key], change: b.changes[key],
                                   isNew: b.newcomers.contains(key), unranked: unranked)
-            }.sorted { ($0.rating ?? -1) > ($1.rating ?? -1) }
+            }
+            var rows = names.map(row)
+            if let me {
+                var mine = row(me)
+                mine.isMe = true
+                if let exact = myRating, exact > 0 {
+                    // The leaderboard can be some minutes behind the game.
+                    if let listed = mine.rating, let change = mine.change { mine.change = change + exact - listed }
+                    mine.rating = exact
+                }
+                rows.append(mine)
+            }
+            return rows.sorted { ($0.rating ?? -1) > ($1.rating ?? -1) }
         }
     }
 
@@ -170,6 +195,9 @@ final class RankService {
 
     /// True while the region's server refuses our requests.
     func isBlocked(_ region: Region) -> Bool { blockEnd(RankService.host(region)) != nil }
+
+    /// When the region's server accepts requests again, or nil if it does not refuse them now.
+    func blockedUntil(_ region: Region) -> Date? { blockEnd(RankService.host(region)) }
 
     /// Loads the leaderboard if it is missing or stale. Calls onLoaded on the main queue when
     /// the load ends, also if it failed; does not call it if the board is already fresh.
