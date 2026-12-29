@@ -32,7 +32,7 @@ Currently supports the **NA, EU, AP, and CN** servers.
 
 **One line (recommended):**
 ```bash
-curl -fsSL --retry 5 https://raw.githubusercontent.com/davidyht/BGMMR/main/install.sh | bash
+curl -fsSL -m 20 --retry 5 https://raw.githubusercontent.com/davidyht/BGMMR/main/install.sh | bash
 ```
 Downloads the latest release, closes BGMMR if it runs, installs to `/Applications`, clears the Gatekeeper quarantine,
 and launches it.

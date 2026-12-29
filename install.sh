@@ -2,7 +2,7 @@
 #
 # One-line installer for BGMMR (free / un-notarized build).
 #
-#   curl -fsSL --retry 5 https://raw.githubusercontent.com/davidyht/BGMMR/main/install.sh | bash
+#   curl -fsSL -m 20 --retry 5 https://raw.githubusercontent.com/davidyht/BGMMR/main/install.sh | bash
 #
 # Downloads the latest GitHub release, installs to /Applications, clears the Gatekeeper
 # quarantine (since the app isn't notarized), and launches it.
@@ -10,14 +10,18 @@
 set -e
 REPO="${BGMMR_REPO:-davidyht/BGMMR}"   # <-- set this to your GitHub "owner/repo"
 
+# Without a limit, curl waits forever when a connection goes silent. With these, it
+# gives up after 15 seconds without data and tries again.
+fetch() { curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 15 --retry 5 "$@"; }
+
 echo "Installing BGMMR from $REPO ..."
-url=$(curl -fsSL --retry 5 "https://api.github.com/repos/$REPO/releases/latest" \
+url=$(fetch "https://api.github.com/repos/$REPO/releases/latest" \
         | grep "browser_download_url" | grep '\.zip"' | head -1 | cut -d '"' -f4)
 [ -n "$url" ] || { echo "No .zip asset found in the latest release of $REPO"; exit 1; }
 
 tmp="$(mktemp -d)"
 echo "Downloading $url"
-curl -fsSL --retry 5 "$url" -o "$tmp/BGMMR.zip"
+fetch "$url" -o "$tmp/BGMMR.zip"
 ditto -x -k "$tmp/BGMMR.zip" "$tmp/extract"
 app="$(/usr/bin/find "$tmp/extract" -maxdepth 2 -name 'BGMMR.app' -print -quit)"
 [ -d "$app" ] || { echo "BGMMR.app not found in archive"; rm -rf "$tmp"; exit 1; }
