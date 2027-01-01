@@ -12,6 +12,8 @@ Currently supports the **NA, EU, AP, and CN** servers.
 
 ## What it does
 - 🎯 Shows the **MMR of every opponent** in your Battlegrounds lobby, live during the match.
+- 🏆 Lists the players in their **current place in the match**, like the game's own list on the left, each
+  with their **hero**. Players who are out turn gray, with a line through the name.
 - 🙋 Shows **your own MMR** too, in blue: the exact number from the game, also below 8000.
 - 🪟 A small **draggable, resizable** overlay that remembers its position and zoom.
 - 📈 **Recent form**: each opponent's rating change over the last 7 days (▲ up, ▼ down, – flat).
@@ -57,6 +59,7 @@ BGMMR lives in the **menu bar** (a small **"MMR"** item near the clock) — no D
    where you like; drag a corner (or **Zoom In/Out**) to scale it; the **✕** (shown when you
    point at the panel) closes it.
 3. Launch Hearthstone (arm64) and play **Battlegrounds** — opponents' MMRs appear in the panel.
+   The order follows the game and changes after each fight. In Duos, both players of a team share one place.
    `<8000` means a player isn't on the public leaderboard. CN lists only its top 500 players,
    so there the number is the rating of the last listed player (for example `<13370`).
 

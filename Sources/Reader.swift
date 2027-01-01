@@ -75,12 +75,12 @@ final class LeaderboardReader {
         guard !line.isEmpty,
               let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let payload = obj["payload"] as? [String: Any] else { return }
-        if let names = payload["names"] as? [String] {
+        if let players = payload["players"] as? [[String: Any]] {
             let mode = payload["mode"] as? String ?? "unknown"
             lock.lock(); heard = true; broken = payload["problem"] is String; lock.unlock()
             // Forward every state, including empty ones: an empty set means no opponents
             // are visible (menu / between games) and lets the model clear the old list.
-            MmrModel.shared.setState(names: names, mode: mode, me: payload["me"] as? String,
+            MmrModel.shared.setState(players: players.compactMap(LobbyPlayer.init), mode: mode, me: payload["me"] as? String,
                                      myRatings: payload["ratings"] as? [String: Int] ?? [:])
         }
     }

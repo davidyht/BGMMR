@@ -15,6 +15,7 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - run: node tests/agent.js
       - run: ./setup.sh
       - run: ./build.sh
       - run: ditto -c -k --keepParent build/BGMMR.app BGMMR.zip

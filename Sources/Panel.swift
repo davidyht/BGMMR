@@ -21,6 +21,9 @@ struct PanelEntry {
     var change: Int?            // recent rating change; nil: unknown
     var isNew = false           // tracked, but not enough history for a change yet
     var unranked = "…"          // shown when there is no rating
+    var place: Int?             // place in the match
+    var hero: String?
+    var isOut = false           // no health left
     var isMe = false            // the user's own row
     var isMessage = false       // `name` is a sentence, not a player
 }
@@ -32,7 +35,9 @@ final class MmrPanel: NSObject, NSWindowDelegate {
     private static let baseInset = NSSize(width: 12, height: 9)
     private static let primary = NSColor(white: 1.0, alpha: 0.95)
     private static let secondary = NSColor(white: 1.0, alpha: 0.80)
+    private static let hero = NSColor(white: 1.0, alpha: 0.58)
     private static let faint = NSColor(white: 1.0, alpha: 0.42)
+    private static let gone = NSColor(white: 1.0, alpha: 0.34)          // everything about a player who is out
     private static let own = NSColor(red: 0.56, green: 0.79, blue: 1.0, alpha: 1.0)
     private static let green = NSColor(red: 0.45, green: 0.86, blue: 0.56, alpha: 1.0)
     private static let red = NSColor(red: 1.0, green: 0.50, blue: 0.47, alpha: 1.0)
@@ -139,43 +144,62 @@ final class MmrPanel: NSObject, NSWindowDelegate {
         return ("–", MmrPanel.faint)
     }
 
-    /// Three columns: name (left), rating and trend (right-aligned, so digits line up).
+    /// Columns: place, name and hero (left), rating and trend (right-aligned, so digits line up).
+    /// A player who is out has a thin, gray row with a line through the name.
     private func makeContent(_ entries: [PanelEntry], title: String, scale: CGFloat) -> (NSAttributedString, CGFloat) {
         let titleFont = font(10 * scale, .semibold)
-        let nameFont = font(12.5 * scale, .regular)
+        let nameFont = font(12.5 * scale, .regular), goneFont = font(12.5 * scale, .light)
+        let placeFont = font(10.5 * scale, .medium, digits: true)
+        let heroFont = font(10.5 * scale, .regular), goneHeroFont = font(10.5 * scale, .light)
         let mmrFont = font(12.5 * scale, .semibold, digits: true)
+        let goneMmrFont = font(12.5 * scale, .light, digits: true)
         let trendFont = font(10.5 * scale, .medium, digits: true)
         func w(_ s: String, _ f: NSFont) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: f]).width) }
 
-        let names = entries.map { $0.isMessage ? $0.name : truncate($0.name, font: nameFont, maxWidth: 140 * scale) }
+        // Both players of a duos team have one place: show it once.
+        let places = entries.enumerated().map { i, e in
+            i > 0 && entries[i - 1].place == e.place ? "" : e.place.map { "\($0)" } ?? ""
+        }
+        let heroes = entries.map { truncate($0.hero ?? "", font: heroFont, maxWidth: 92 * scale) }
+        let nameStart = entries.contains { $0.place != nil } ? w("8", placeFont) + 8 * scale : 0
+        let names = entries.map { $0.isMessage ? $0.name : truncate($0.name, font: nameFont, maxWidth: 120 * scale) }
         let mmrs = entries.map { e in e.rating.map { "\($0)" } ?? e.unranked }
         let trends = entries.map { trend($0) }
         let maxTrend = trends.map { w($0.text, trendFont) }.max() ?? 0
-        let mmrEnd = (names.map { w($0, nameFont) }.max() ?? 0) + 18 * scale + (mmrs.map { w($0, mmrFont) }.max() ?? 0)
+        let nameEnd = nameStart + (names.map { w($0, nameFont) }.max() ?? 0)
+        let heroWidth = heroes.map { w($0, heroFont) }.max() ?? 0
+        let heroStart = nameEnd + 10 * scale
+        let mmrEnd = (heroWidth > 0 ? heroStart + heroWidth : nameEnd) + (heroWidth > 0 ? 14 : 18) * scale + (mmrs.map { w($0, mmrFont) }.max() ?? 0)
         let trendEnd = maxTrend > 0 ? mmrEnd + 10 * scale + maxTrend : mmrEnd
         let contentWidth = max(trendEnd, w(title, titleFont) + 18 * scale) + 6   // the text field pads 2 pt per side
 
         // One fixed line height, so rows with Chinese or Korean names are not taller.
         let row = NSMutableParagraphStyle()
-        row.tabStops = [NSTextTab(textAlignment: .right, location: mmrEnd),
-                        NSTextTab(textAlignment: .right, location: trendEnd + 1)]
+        row.tabStops = (nameStart > 0 ? [NSTextTab(textAlignment: .left, location: nameStart)] : [])
+            + (heroWidth > 0 ? [NSTextTab(textAlignment: .left, location: heroStart)] : [])
+            + [NSTextTab(textAlignment: .right, location: mmrEnd), NSTextTab(textAlignment: .right, location: trendEnd + 1)]
         row.lineBreakMode = .byClipping
         row.minimumLineHeight = 18.5 * scale
         row.maximumLineHeight = 18.5 * scale
         let titleStyle = NSMutableParagraphStyle(); titleStyle.paragraphSpacing = 2 * scale
 
         let res = NSMutableAttributedString()
-        func add(_ s: String, _ f: NSFont, _ c: NSColor, _ p: NSParagraphStyle) {
-            res.append(NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: c, .paragraphStyle: p]))
+        func add(_ s: String, _ f: NSFont, _ c: NSColor, _ p: NSParagraphStyle, strike: Bool = false) {
+            var a: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: c, .paragraphStyle: p]
+            if strike { a[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            res.append(NSAttributedString(string: s, attributes: a))
         }
         add(title, titleFont, MmrPanel.faint, titleStyle)
         for (i, e) in entries.enumerated() {
             let ranked = e.rating != nil
-            let main = e.isMe ? MmrPanel.own : MmrPanel.primary
+            let main = e.isMe ? MmrPanel.own.withAlphaComponent(e.isOut ? 0.55 : 1) : e.isOut ? MmrPanel.gone : MmrPanel.primary
+            let quiet = e.isOut ? MmrPanel.gone : MmrPanel.faint
             add("\n", nameFont, MmrPanel.faint, i == 0 ? titleStyle : row)
-            add(names[i], nameFont, ranked || e.isMe ? main : MmrPanel.secondary, row)
-            add("\t" + mmrs[i], mmrFont, ranked ? main : MmrPanel.faint, row)
-            if !trends[i].text.isEmpty { add("\t" + trends[i].text, trendFont, trends[i].color, row) }
+            if nameStart > 0 { add(places[i] + "\t", placeFont, quiet, row) }
+            add(names[i], e.isOut ? goneFont : nameFont, ranked || e.isMe || e.isOut ? main : MmrPanel.secondary, row, strike: e.isOut)
+            if heroWidth > 0 { add("\t" + heroes[i], e.isOut ? goneHeroFont : heroFont, e.isOut ? MmrPanel.gone : MmrPanel.hero, row) }
+            add("\t" + mmrs[i], e.isOut ? goneMmrFont : mmrFont, ranked ? main : quiet, row)
+            if !trends[i].text.isEmpty { add("\t" + trends[i].text, trendFont, e.isOut ? MmrPanel.gone : trends[i].color, row) }
         }
         return (res, contentWidth)
     }
