@@ -1,7 +1,7 @@
 'use strict';
-// Reads Battlegrounds leaderboard player names from Hearthstone's Mono runtime via
-// the exported Mono C API (name-based traversal, no hardcoded offsets). Streams the
-// current set of visible names to the host every 2s.
+// Reads the Battlegrounds leaderboard (player, place, out or not) from Hearthstone's
+// Mono runtime via the exported Mono C API (name-based traversal, no hardcoded field offsets).
+// Streams it to the host every 2s.
 
 const MONO = 'libmonobdwgc-2.0.dylib';
 const monoModule = Process.getModuleByName(MONO);
@@ -186,10 +186,27 @@ function ownName(image) {
     return me;
 }
 
+// True when the hero has no health left. This reads the values that the game shows, not the
+// "real time" ones: those know the result of a fight before the player sees it.
+function isOut(hero) {
+    const HEALTH = 45, DAMAGE = 44, ARMOR = 292;
+    try {
+        const values = getRefField(getRefField(hero, 'm_tags'), 'm_values');        // Dictionary<int, int>
+        const entries = getRefField(values, '_entries');
+        if (entries.isNull()) return false;
+        const count = Math.min(getIntField(values, '_count'), entries.add(24).readU32(), 4096);
+        if (count <= 0) return false;
+        const e = new Int32Array(entries.add(32).readByteArray(count * 16));        // entry: hash, next, key, value
+        const tag = {};
+        for (let i = 0; i < e.length; i += 4) if (e[i] >= 0) tag[e[i + 2]] = e[i + 3];
+        return tag[HEALTH] > 0 && tag[HEALTH] + (tag[ARMOR] || 0) - (tag[DAMAGE] || 0) <= 0;
+    } catch (e) { return false; }
+}
+
 let missing;            // undefined until the game code is loaded
 function collect() {
-    const names = [];
-    const empty = { names: names, mode: 'unknown' };
+    const players = [];
+    const empty = { players: players, mode: 'unknown' };
     const image = findImage('Assembly-CSharp');
     if (image.isNull()) return empty;
     if (missing === undefined) missing = findMissing(image);
@@ -199,7 +216,9 @@ function collect() {
 
     const teams = getRefField(instance, 'm_teams');
     let mode = 'unknown';
+    let place = 0;          // the game keeps the teams in the order that it shows on the left
     for (const team of listElements(teams)) {
+        place++;
         const cn = classNameOf(team);
         if (cn.indexOf('Duo') >= 0) mode = 'duos';
         else if (cn.indexOf('Solo') >= 0 && mode === 'unknown') mode = 'solo';
@@ -214,11 +233,12 @@ function collect() {
                 if (!str.isNull()) break;
             }
             const nm = monoStringToJs(str);
-            if (nm && nm.length > 0) names.push(nm);
+            if (!nm) continue;
+            players.push({ name: nm, place: place, out: isOut(getRefField(tile, 'm_playerHeroEntity')) });
         }
     }
-    const result = { names: names, mode: mode, me: ownName(image), ratings: ownRatings() };
-    if (missing && names.length === 0) result.problem = empty.problem;
+    const result = { players: players, mode: mode, me: ownName(image), ratings: ownRatings() };
+    if (missing && players.length === 0) result.problem = empty.problem;
     return result;
 }
 
@@ -228,11 +248,11 @@ function tick() {
     try {
         const r = collect();
         failures = 0;
-        send({ type: 'state', names: r.names, mode: r.mode, me: r.me, ratings: r.ratings, problem: r.problem });
+        send({ type: 'state', players: r.players, mode: r.mode, me: r.me, ratings: r.ratings, problem: r.problem });
     } catch (e) {
         send({ type: 'error', error: '' + e });
         // One failed read is normal while the game changes the list. Many in a row are not.
-        if (++failures >= 5) send({ type: 'state', names: [], mode: 'unknown', problem: '' + e });
+        if (++failures >= 5) send({ type: 'state', players: [], mode: 'unknown', problem: '' + e });
     }
 }
 

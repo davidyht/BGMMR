@@ -155,30 +155,29 @@ final class RankService {
 
     /// Panel rows for these players, highest rating first. `myRating` is the user's rating
     /// from the game: it is exact, and it exists also below the leaderboard's cutoff.
-    func entries(for names: [String], me: String? = nil, myRating: Int? = nil,
+    func entries(for players: [LobbyPlayer], me: String? = nil, myRating: Int? = nil,
                  region: Region, duos: Bool) -> [PanelEntry] {
         queue.sync {
             let b = board(region, duos)
             // Blizzard lists everyone from 8000 up; CN lists a fixed number of players.
             let cutoff = region == .cn ? b.top.last?.rating : 8000
             let unranked = b.top.isEmpty ? "…" : !b.complete ? "?" : cutoff.map { "<\($0)" } ?? "…"
-            func row(_ name: String) -> PanelEntry {
-                let key = (name.split(separator: "#", maxSplits: 1).first.map(String.init) ?? name).lowercased()
-                return PanelEntry(name: name, rating: b.ratings[key], change: b.changes[key],
-                                  isNew: b.newcomers.contains(key), unranked: unranked)
-            }
-            var rows = names.map(row)
-            if let me {
-                var mine = row(me)
+            let myKey = me.map { LobbyPlayer.key($0) }
+            func row(_ p: LobbyPlayer) -> PanelEntry {
+                let key = p.key
+                var mine = PanelEntry(name: p.name, rating: b.ratings[key], change: b.changes[key],
+                                      isNew: b.newcomers.contains(key), unranked: unranked,
+                                      place: p.place, isOut: p.out)
+                guard key == myKey else { return mine }
                 mine.isMe = true
                 if let exact = myRating, exact > 0 {
                     // The leaderboard can be some minutes behind the game.
                     if let listed = mine.rating, let change = mine.change { mine.change = change + exact - listed }
                     mine.rating = exact
                 }
-                rows.append(mine)
+                return mine
             }
-            return rows.sorted { ($0.rating ?? -1) > ($1.rating ?? -1) }
+            return players.map(row)
         }
     }
 
