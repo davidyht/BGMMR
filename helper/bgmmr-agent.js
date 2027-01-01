@@ -1,5 +1,5 @@
 'use strict';
-// Reads the Battlegrounds leaderboard (player, hero, place, out or not) from Hearthstone's
+// Reads the Battlegrounds leaderboard (player, place, out or not) from Hearthstone's
 // Mono runtime via the exported Mono C API (name-based traversal, no hardcoded field offsets).
 // Streams it to the host every 2s.
 
@@ -186,37 +186,6 @@ function ownName(image) {
     return me;
 }
 
-// Names of cards in the language of the game, by card id. The game's card table has tens of
-// thousands of entries, so look for all unknown ids in one pass, and not again soon if one is missing.
-const cardNames = {};
-let cardWait = 0;
-function findCardNames(image, ids) {
-    const wanted = new Set(ids.filter(id => id && !(id in cardNames)));
-    if (wanted.size === 0 || cardWait-- > 0) return;
-    cardWait = 15;
-    try {
-        const cards = getRefField(staticRef(image, '', 'GameDbf', 's_index'), 'm_cardsByCardId');   // Blizzard's Map
-        const keys = getRefField(cards, 'keySlots'), values = getRefField(cards, 'valueSlots');
-        if (keys.isNull() || values.isNull()) return;
-        const lengths = new Set([...wanted].map(id => id.length));
-        const count = Math.min(getIntField(cards, 'touchedSlots'), keys.add(24).readU32(), 200000);
-        for (let i = 0; i < count && wanted.size > 0; i++) {
-            const key = keys.add(32 + i * Process.pointerSize).readPointer();
-            if (key.isNull()) continue;
-            const length = key.add(16).readS32();                       // MonoString: length, then characters
-            if (!lengths.has(length)) continue;
-            const id = key.add(20).readUtf16String(length);
-            if (!wanted.delete(id)) continue;
-            const record = values.add(32 + i * Process.pointerSize).readPointer();
-            for (const f of ['m_shortName', 'm_name']) {
-                const text = monoStringToJs(getRefField(getRefField(record, f), 'm_currentLocaleValue'));
-                if (text) { cardNames[id] = text; break; }
-            }
-        }
-        if (wanted.size === 0) cardWait = 0;
-    } catch (e) {}
-}
-
 // True when the hero has no health left. This reads the values that the game shows, not the
 // "real time" ones: those know the result of a fight before the player sees it.
 function isOut(hero) {
@@ -265,12 +234,9 @@ function collect() {
             }
             const nm = monoStringToJs(str);
             if (!nm) continue;
-            const hero = getRefField(tile, 'm_playerHeroEntity');
-            players.push({ name: nm, place: place, card: monoStringToJs(getRefField(hero, 'm_cardIdInternal')), out: isOut(hero) });
+            players.push({ name: nm, place: place, out: isOut(getRefField(tile, 'm_playerHeroEntity')) });
         }
     }
-    findCardNames(image, players.map(p => p.card));
-    for (const p of players) p.hero = cardNames[p.card];
     const result = { players: players, mode: mode, me: ownName(image), ratings: ownRatings() };
     if (missing && players.length === 0) result.problem = empty.problem;
     return result;

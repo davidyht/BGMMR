@@ -167,7 +167,7 @@ final class RankService {
                 let key = p.key
                 var mine = PanelEntry(name: p.name, rating: b.ratings[key], change: b.changes[key],
                                       isNew: b.newcomers.contains(key), unranked: unranked,
-                                      place: p.place, hero: p.hero, isOut: p.out)
+                                      place: p.place, isOut: p.out)
                 guard key == myKey else { return mine }
                 mine.isMe = true
                 if let exact = myRating, exact > 0 {

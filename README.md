@@ -12,8 +12,8 @@ Currently supports the **NA, EU, AP, and CN** servers.
 
 ## What it does
 - 🎯 Shows the **MMR of every opponent** in your Battlegrounds lobby, live during the match.
-- 🏆 Lists the players in their **current place in the match**, like the game's own list on the left, each
-  with their **hero**. Players who are out turn gray, with a line through the name.
+- 🏆 Lists the players in their **current place in the match**, like the game's own list on the left.
+  Players who are out turn gray, with a line through the name.
 - 🙋 Shows **your own MMR** too, in blue: the exact number from the game, also below 8000.
 - 🪟 A small **draggable, resizable** overlay that remembers its position and zoom.
 - 📈 **Recent form**: each opponent's rating change over the last 7 days (▲ up, ▼ down, – flat).

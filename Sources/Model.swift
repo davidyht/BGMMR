@@ -4,7 +4,6 @@ import Foundation
 struct LobbyPlayer: Equatable {
     var name: String
     var place: Int              // in duos, both players of a team have the same place
-    var hero: String?
     var out = false
 
     /// Without the number of the BattleTag, in lower case.
@@ -18,8 +17,7 @@ extension LobbyPlayer {
     init?(_ json: [String: Any]) {
         guard let name = (json["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
               let place = json["place"] as? Int else { return nil }
-        let hero = (json["hero"] as? String)?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        self.init(name: name, place: place, hero: hero?.isEmpty == false ? hero : nil, out: json["out"] as? Bool ?? false)
+        self.init(name: name, place: place, out: json["out"] as? Bool ?? false)
     }
 }
 

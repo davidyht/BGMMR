@@ -53,7 +53,7 @@ func checkVideos(_ run: String) -> Never {
 
 /// The list follows the game's leaderboard, not the ratings.
 func lobbyTests() {
-    func p(_ n: String, _ place: Int, _ hero: String? = nil, out: Bool = false) -> LobbyPlayer { LobbyPlayer(name: n, place: place, hero: hero, out: out) }
+    func p(_ n: String, _ place: Int, out: Bool = false) -> LobbyPlayer { LobbyPlayer(name: n, place: place, out: out) }
     func names(_ l: [LobbyPlayer]) -> String { l.map { $0.name }.joined(separator: ",") }
     let start = [p("A", 1), p("Me", 2), p("B", 3)]
     check("the first reading stays as it is", MmrModel.merge([], start, me: "Me") == start)
@@ -61,12 +61,12 @@ func lobbyTests() {
     check("a player without a visible name stays", names(MmrModel.merge(start, [p("B", 1), p("Me", 3)], me: "Me")) == "B,A,Me")
     check("new opponents are a new game", names(MmrModel.merge(start, [p("C", 1), p("Me", 2)], me: "Me")) == "C,Me")
     check("only the user is visible: keep the opponents", names(MmrModel.merge(start, [p("Me", 1)], me: "Me")) == "Me,A,B")
-    check("state changes arrive", MmrModel.merge(start, [p("A", 1, "Hero", out: true)], me: "Me")[0] == p("A", 1, "Hero", out: true))
-    check("JSON", LobbyPlayer(["name": " A ", "place": 4, "hero": "Two\nlines", "out": true]) == p("A", 4, "Two lines", out: true)
+    check("state changes arrive", MmrModel.merge(start, [p("A", 1, out: true)], me: "Me")[0] == p("A", 1, out: true))
+    check("JSON", LobbyPlayer(["name": " A ", "place": 4, "out": true]) == p("A", 4, out: true)
           && LobbyPlayer(["name": "A", "place": 4]) == p("A", 4) && LobbyPlayer(["name": " ", "place": 1]) == nil && LobbyPlayer(["name": "A"]) == nil)
-    let rows = RankService.shared.entries(for: [p("Low", 1, "H"), p("me", 2), p("Top", 3, out: true)], me: "Me", myRating: 9000, region: .us, duos: false)
-    check("rows keep the order, hero, state and own rating", rows.map { $0.name } == ["Low", "me", "Top"] && rows.map { $0.isMe } == [false, true, false]
-          && rows[1].rating == 9000 && rows[0].hero == "H" && rows.map { $0.isOut } == [false, false, true] && rows.map { $0.place } == [1, 2, 3])
+    let rows = RankService.shared.entries(for: [p("Low", 1), p("me", 2), p("Top", 3, out: true)], me: "Me", myRating: 9000, region: .us, duos: false)
+    check("rows keep the order, state and own rating", rows.map { $0.name } == ["Low", "me", "Top"] && rows.map { $0.isMe } == [false, true, false]
+          && rows[1].rating == 9000 && rows.map { $0.isOut } == [false, false, true] && rows.map { $0.place } == [1, 2, 3])
 }
 
 func logicTests() -> Never {
